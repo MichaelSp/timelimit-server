@@ -45,7 +45,7 @@ export async function reportUsage (
       }).formatToParts(new Date(Date.now()))
     } catch (error) {
       if (!(error instanceof RangeError)) throw error
-      throw new Error('User has an invalid time zone')
+      throw new Error('User has an invalid time zone', { cause: error })
     }
     const year = Number(parts.find((part) => part.type === 'year')!.value)
     const month = Number(parts.find((part) => part.type === 'month')!.value)
