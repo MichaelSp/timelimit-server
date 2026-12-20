@@ -60,7 +60,7 @@
     "nodemailer": "^10.0.0",
     "pg": "^8.5.1",
     "pg-hstore": "^2.3.3",
-    "pkijs": "^3.3.3",
+    "pkijs": "^4.0.0",
     "rate-limiter-flexible": "^11.0.0",
     "sequelize": "^6.25.5",
     "socket.io": "^4.0.1",
