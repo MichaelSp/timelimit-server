@@ -38,6 +38,5 @@
       "datasourceTemplate": "git-refs",
       "versioningTemplate": "git"
     }
-  ],
-  "postUpdateOptions": ["gitPull"]
+  ]
 }
