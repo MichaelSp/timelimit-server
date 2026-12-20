@@ -2,9 +2,16 @@ import express from 'express'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
+import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible'
 import { SimpleDatabase } from '../database/simple'
 import { createTokenVerifier, readMcpConfig, validateOrigin } from './auth'
 import { reportUsage } from './report'
+
+const requestsPerIpPerMinute = new RateLimiterMemory({
+  keyPrefix: 'timelimit:mcp:request:ip',
+  points: 60,
+  duration: 60,
+})
 
 export function createMcpRouter(database: SimpleDatabase) {
   const router = express.Router()
@@ -23,7 +30,26 @@ export function createMcpRouter(database: SimpleDatabase) {
     })
   })
 
-  router.use('/mcp', validateOrigin(config), (req, res, next) => {
+  router.use('/mcp', validateOrigin(config), async (req, res, next) => {
+    if (req.method === 'OPTIONS') {
+      next()
+      return
+    }
+
+    try {
+      await requestsPerIpPerMinute.consume(req.ip || 'unknown')
+    } catch (error) {
+      if (!(error instanceof RateLimiterRes)) {
+        next(error)
+        return
+      }
+      res.set('Retry-After', Math.ceil(error.msBeforeNext / 1000).toString())
+      res.sendStatus(429)
+      return
+    }
+
+    next()
+  }, (req, res, next) => {
     const origin = req.get('Origin')
     if (origin) {
       res.set('Access-Control-Allow-Origin', origin)

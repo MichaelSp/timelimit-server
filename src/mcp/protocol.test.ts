@@ -90,6 +90,13 @@ test('OIDC access tokens and stateless MCP requests', async () => {
       assert.equal(usageBody.result.isError, true)
       const get = await originalFetch(`${base}/mcp`, { headers: { authorization: `Bearer ${token}` } })
       assert.equal(get.status, 405)
+      for (let i = 0; i < 54; i++) {
+        const response = await originalFetch(`${base}/mcp`, { method: 'POST' })
+        assert.equal(response.status, 401)
+      }
+      const rateLimited = await originalFetch(`${base}/mcp`, { method: 'POST' })
+      assert.equal(rateLimited.status, 429)
+      assert.ok(Number(rateLimited.headers.get('retry-after')) > 0)
     } finally {
       const closed = once(server, 'close')
       server.close()
