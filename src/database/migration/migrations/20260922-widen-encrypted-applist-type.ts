@@ -14,7 +14,7 @@ import { Migration } from '../../main.js'
 const constraintName = 'EncryptedAppLists_type_check'
 
 export const up: Migration = async ({ context }) => {
-  context.transaction({ type: Transaction.TYPES.EXCLUSIVE }, async (transaction: Transaction) => {
+  await context.transaction({ type: Transaction.TYPES.EXCLUSIVE }, async (transaction: Transaction) => {
     const dialect = context.getDialect()
 
     if (dialect === 'postgres') {
@@ -30,7 +30,7 @@ export const up: Migration = async ({ context }) => {
 }
 
 export const down: Migration = async ({ context }) => {
-  context.transaction({ type: Transaction.TYPES.EXCLUSIVE }, async (transaction: Transaction) => {
+  await context.transaction({ type: Transaction.TYPES.EXCLUSIVE }, async (transaction: Transaction) => {
     const dialect = context.getDialect()
 
     if (dialect === 'postgres') {
