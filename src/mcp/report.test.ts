@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { SimpleDatabase, SimpleDatabaseTransaction } from '../database/simple'
+import { reportUsage } from './report'
+
+type Row = Record<string, string | number>
+
+function fixture () {
+  const users: Row[] = [
+    { familyId: 'family-a', userId: 'parent', name: 'Parent', type: 'parent', mail: 'parent@example.com', timeZone: 'UTC' },
+    { familyId: 'family-a', userId: 'child', name: 'Alex', type: 'child', mail: '', timeZone: 'America/Los_Angeles' },
+    { familyId: 'family-b', userId: 'child', name: 'Alex', type: 'child', mail: '', timeZone: 'UTC' },
+  ]
+  const categories: Row[] = [
+    { familyId: 'family-a', childId: 'child', categoryId: 'games', title: 'Games' },
+    { familyId: 'family-b', childId: 'child', categoryId: 'games', title: 'Games' },
+  ]
+  const usage: Row[] = []
+  // Simulate a case-insensitive database collation; authorization still requires an exact match.
+  const matches = (row: Row, where: Row) => Object.entries(where).every(([key, value]) =>
+    typeof value === 'string' && typeof row[key] === 'string'
+      ? row[key].toString().toLowerCase() === value.toLowerCase()
+      : row[key] === value,
+  )
+  const model = (rows: Row[]) => ({
+    findAll: async ({ where }: { where: Row }) => rows.filter((row) => matches(row, where)),
+    findOne: async ({ where }: { where: Row }) => rows.find((row) => matches(row, where)) || null,
+  })
+  const transaction = {
+    legacy: { database: { user: model(users), category: model(categories), usedTime: model(usage) }, transaction: {} },
+  } as unknown as SimpleDatabaseTransaction
+  const database = {
+    transaction: async <T>(inner: (t: SimpleDatabaseTransaction) => Promise<T>) => inner(transaction),
+  } as unknown as SimpleDatabase
+  const report = (args = { user: 'Alex', category: 'Games', day: 'today' as 'today' | 'yesterday' }, email = 'parent@example.com') =>
+    reportUsage(database, email, args)
+  return { users, categories, usage, report }
+}
+
+test('reports the full-day counter in the selected user timezone, without counting overlapping slots or another family', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2024-03-11T06:30:00Z'))
+  const f = fixture()
+  const day = Math.floor(Date.UTC(2024, 2, 10) / 86400000)
+  f.usage.push(
+    { familyId: 'family-a', categoryId: 'games', dayOfEpoch: day, startMinuteOfDay: 0, endMinuteOfDay: 1439, usedTime: 3600000 },
+    { familyId: 'family-a', categoryId: 'games', dayOfEpoch: day, startMinuteOfDay: 600, endMinuteOfDay: 700, usedTime: 600000 },
+    { familyId: 'family-b', categoryId: 'games', dayOfEpoch: day, startMinuteOfDay: 0, endMinuteOfDay: 1439, usedTime: 999999 },
+  )
+  assert.deepEqual(await f.report(), {
+    user: 'Alex', category: 'Games', day: 'today', date: '2024-03-10',
+    timezone: 'America/Los_Angeles', usedTimeMilliseconds: 3600000,
+  })
+})
+
+test('yesterday is the previous local calendar date across a DST transition and absent usage is zero', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2024-03-11T06:30:00Z'))
+  const f = fixture()
+  assert.deepEqual(await f.report({ user: 'Alex', category: 'Games', day: 'yesterday' }), {
+    user: 'Alex', category: 'Games', day: 'yesterday', date: '2024-03-09',
+    timezone: 'America/Los_Angeles', usedTimeMilliseconds: 0,
+  })
+})
+
+test('requires one exactly matching parent and does not authorize children or other families', async () => {
+  const f = fixture()
+  await assert.rejects(f.report(undefined, 'PARENT@example.com'), /Parent account/)
+  await assert.rejects(f.report(undefined, ''), /Parent account/)
+  f.users.push({ familyId: 'family-b', userId: 'parent', type: 'parent', mail: 'parent@example.com' })
+  await assert.rejects(f.report(), /Parent account/)
+  f.users.pop()
+  f.users[0].type = 'child'
+  await assert.rejects(f.report(), /Parent account/)
+})
+
+test('rejects missing and ambiguous users and categories within the authorized family', async () => {
+  const f = fixture()
+  await assert.rejects(f.report({ user: 'alex', category: 'Games', day: 'today' }), /User not found or ambiguous/)
+  await assert.rejects(f.report({ user: 'Alex', category: 'games', day: 'today' }), /Category not found or ambiguous/)
+  f.users.push({ familyId: 'family-b', userId: 'other', name: 'Other', timeZone: 'UTC' })
+  await assert.rejects(f.report({ user: 'Other', category: 'Games', day: 'today' }), /User not found or ambiguous/)
+  f.categories.push({ familyId: 'family-b', childId: 'child', categoryId: 'other', title: 'Private' })
+  await assert.rejects(f.report({ user: 'Alex', category: 'Private', day: 'today' }), /Category not found or ambiguous/)
+  f.users.push({ familyId: 'family-a', userId: 'child2', name: 'Alex', timeZone: 'UTC' })
+  await assert.rejects(f.report(), /User not found or ambiguous/)
+  f.users.pop()
+  f.categories.push({ familyId: 'family-a', childId: 'child', categoryId: 'other', title: 'Games' })
+  await assert.rejects(f.report(), /Category not found or ambiguous/)
+})
+
+test('rejects an invalid stored timezone instead of silently using the server timezone', async () => {
+  const f = fixture()
+  f.users[1].timeZone = 'not/a-zone'
+  await assert.rejects(f.report(), /invalid time zone/)
+})

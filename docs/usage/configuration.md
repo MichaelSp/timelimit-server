@@ -59,3 +59,18 @@
   - if not set or set to an empty string, then the features that depend on it are disabled
 - UA_MAIL_BLOCKLIST
   - List of user agents, separated by comma, that are not allowed to trigger sign in mails
+- MCP_ENABLED
+  - `yes` enables the read-only MCP Streamable HTTP endpoint at `/mcp`; unset or `no` disables it.
+  - When enabled, all of the following settings except `MCP_ALLOWED_ORIGINS` are required. Invalid settings prevent startup.
+- MCP_OIDC_ISSUER
+  - HTTPS OpenID Connect issuer URL, exactly as advertised by the provider. Discovery is loaded from `<issuer>/.well-known/openid-configuration` (with any trailing slash removed before appending); its issuer must match exactly and its JWKS URL must use HTTPS.
+- MCP_OIDC_AUDIENCE
+  - Exact audience identifying this API in access tokens. Configure a dedicated API audience distinct from OAuth client IDs.
+- MCP_RESOURCE_URL
+  - Public HTTPS URL of this server's `/mcp` endpoint, e.g. `https://timelimit.example/mcp`. OAuth protected-resource metadata is published at `/.well-known/oauth-protected-resource/mcp`; the reverse proxy must expose both paths.
+- MCP_ALLOWED_ORIGINS
+  - Optional comma-separated exact HTTPS browser origins, e.g. `https://client.example`. Requests with an `Origin` header are rejected unless it is listed. Non-browser clients without an Origin header can connect.
+  - Set up TLS at a trusted reverse proxy and restrict direct access to the application as appropriate.
+  - The identity provider must issue signed JWT **access tokens**, not opaque tokens, containing the API audience, issuer, expiration, subject, `email`, and `email_verified: true`. Access tokens must have the RFC 9068 `typ: at+jwt` header or the provider's `token_use: access` claim. ID tokens and tokens lacking these access-token markers are rejected. Only asymmetric signature algorithms are accepted. The verified email must identify an existing parent account; it does not create one.
+  - Configure the MCP client with the public endpoint and an access token from that issuer. The `usage` tool accepts exact `user` and `category` names and `day` (`today` or `yesterday`), and reports usage in the user's configured time zone. Access is limited to that parent's family.
+  - `/mcp` is limited to 60 requests per minute per source IP and server process; excess requests receive HTTP 429 with `Retry-After`.
