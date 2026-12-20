@@ -3,6 +3,23 @@ entries:
   timelimit:
   - apiVersion: v2
     appVersion: 1.17.1
+    created: "2026-12-20T11:24:51.445204936Z"
+    dependencies:
+    - condition: mariadb.enabled
+      name: mariadb
+      repository: oci://registry-1.docker.io/cloudpirates
+      version: 0.18.1
+    description: A Helm chart for timelimit server
+    digest: e604fa47e367a5c648fa6b7f796d30a25e601db4d92218efcba3d1f4f19e2815
+    maintainers:
+    - name: Michael
+    name: timelimit
+    type: application
+    urls:
+    - https://github.com/MichaelSp/timelimit-server/releases/download/timelimit-4.5.0/timelimit-4.5.0.tgz
+    version: 4.5.0
+  - apiVersion: v2
+    appVersion: 1.17.1
     created: "2026-10-08T12:16:44.116927177Z"
     dependencies:
     - condition: mariadb.enabled
@@ -779,4 +796,4 @@ entries:
     urls:
     - https://github.com/MichaelSp/timelimit-server/releases/download/timelimit-0.2.3/timelimit-0.2.3.tgz
     version: 0.2.3
-generated: "2026-10-08T12:16:44.117070592Z"
+generated: "2026-12-20T11:24:51.44544032Z"
