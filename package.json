@@ -30,7 +30,7 @@
   },
   "homepage": "https://gitlab.com/timelimit.io/timelimit-server-2018#README",
   "devDependencies": {
-    "@adobe/jsonschema2md": "8.14.0",
+    "@adobe/jsonschema2md": "9.3.0",
     "@eslint/js": "10.0.1",
     "@types/asn1js": "3.0.11",
     "@types/basic-auth": "1.1.8",
@@ -39,12 +39,13 @@
     "@types/express": "5.0.6",
     "@types/http-errors": "2.0.5",
     "@types/lodash": "4.17.28",
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.12",
     "@types/nodemailer": "8.0.2",
     "eslint": "10.17.0",
-    "typescript": "5.9.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "8.76.0",
-    "typescript-json-schema": "0.68.0"
+    "typescript-json-schema": "0.68.0",
+    "typescript-native": "npm:typescript@7.0.2"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -61,12 +62,12 @@
     "nodemailer": "^10.0.0",
     "pg": "^8.5.1",
     "pg-hstore": "^2.3.3",
-    "pkijs": "^3.3.3",
+    "pkijs": "^4.0.0",
     "rate-limiter-flexible": "^11.0.0",
     "sequelize": "^6.25.5",
     "socket.io": "^4.0.1",
     "umzug": "^3.8.1",
-    "zod": "^3.25.76"
+    "zod": "^4.0.0"
   },
   "optionalDependencies": {
     "sqlite3": "npm:@vscode/sqlite3@^5.1.12-vscode"
