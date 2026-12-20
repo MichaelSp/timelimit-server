@@ -30,7 +30,7 @@
   },
   "homepage": "https://gitlab.com/timelimit.io/timelimit-server-2018#README",
   "devDependencies": {
-    "@adobe/jsonschema2md": "8.14.0",
+    "@adobe/jsonschema2md": "9.3.0",
     "@eslint/js": "10.0.1",
     "@types/asn1js": "3.0.11",
     "@types/basic-auth": "1.1.8",
