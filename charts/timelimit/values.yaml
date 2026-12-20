@@ -22,6 +22,21 @@ timelimit:
       secretName: the-secret-name
       secretKey: the-key
 
+# MCP is a protected resource; OAuth client credentials belong to the MCP client, not this server.
+mcp:
+  enabled: false
+  issuer: ""
+  # If set, this Secret value overrides issuer. Only the issuer URL is read from the Secret.
+  issuerSecretRef:
+    name: ""
+    key: issuer
+  # The OIDC API resource/audience accepted by the MCP server.
+  audience: ""
+  # Public HTTPS URL of this server's /mcp endpoint.
+  resourceUrl: ""
+  # Exact HTTPS origins allowed to call /mcp from browsers.
+  allowedOrigins: []
+
 mail:
   enabled: false
   host: smtp.is.reachable.here

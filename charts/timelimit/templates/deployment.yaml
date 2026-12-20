@@ -76,6 +76,27 @@ spec:
               {{- else }}
               value: {{.Values.timelimit.adminToken.literalValue | quote }}
               {{- end }}
+            {{- if .Values.mcp.enabled }}
+            - name: MCP_ENABLED
+              value: "yes"
+            - name: MCP_OIDC_ISSUER
+              {{- if .Values.mcp.issuerSecretRef.name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mcp.issuerSecretRef.name | quote }}
+                  key: {{ required "mcp.issuerSecretRef.key is required when the issuer secret is set" .Values.mcp.issuerSecretRef.key | quote }}
+              {{- else }}
+              value: {{ required "mcp.issuer or mcp.issuerSecretRef.name is required when MCP is enabled" .Values.mcp.issuer | quote }}
+              {{- end }}
+            - name: MCP_OIDC_AUDIENCE
+              value: {{ required "mcp.audience is required when MCP is enabled" .Values.mcp.audience | quote }}
+            - name: MCP_RESOURCE_URL
+              value: {{ required "mcp.resourceUrl is required when MCP is enabled" .Values.mcp.resourceUrl | quote }}
+            {{- if .Values.mcp.allowedOrigins }}
+            - name: MCP_ALLOWED_ORIGINS
+              value: {{ join "," .Values.mcp.allowedOrigins | quote }}
+            {{- end }}
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
