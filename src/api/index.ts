@@ -20,6 +20,7 @@ import express from 'express'
 import { VisibleConnectedDevicesManager } from '../connected-devices'
 import { SimpleDatabase } from '../database/simple'
 import { EventHandler } from '../monitoring/eventhandler'
+import { createMcpRouter } from '../mcp'
 import { WebsocketApi } from '../websocket'
 import { createAdminRouter } from './admin'
 import { createAuthRouter } from './auth'
@@ -46,6 +47,7 @@ export const createApi = ({ database, websocket, connectedDevicesManager, eventH
     })
   })
 
+  app.use(createMcpRouter(database))
   app.use("/auth", createAuthRouter(database))
   app.use("/child", createChildRouter({ database, websocket, eventHandler }))
   app.use("/parent", createParentRouter({ database, websocket, eventHandler }))

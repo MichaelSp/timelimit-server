@@ -1,0 +1,94 @@
+import express from 'express'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { z } from 'zod'
+import { SimpleDatabase } from '../database/simple'
+import { createTokenVerifier, readMcpConfig, validateOrigin } from './auth'
+import { reportUsage } from './report'
+
+export function createMcpRouter(database: SimpleDatabase) {
+  const router = express.Router()
+  const config = readMcpConfig()
+  if (!config) return router
+
+  const verify = createTokenVerifier(config)
+  const metadataUrl = new URL('/.well-known/oauth-protected-resource/mcp', config.resource).href
+
+  router.get('/.well-known/oauth-protected-resource/mcp', (_req, res) => {
+    res.set('Access-Control-Allow-Origin', '*')
+    res.json({
+      resource: config.resource,
+      authorization_servers: [config.issuer],
+      bearer_methods_supported: ['header'],
+    })
+  })
+
+  router.use('/mcp', validateOrigin(config), (req, res, next) => {
+    const origin = req.get('Origin')
+    if (origin) {
+      res.set('Access-Control-Allow-Origin', origin)
+      res.vary('Origin')
+      res.set('Access-Control-Expose-Headers', 'WWW-Authenticate, MCP-Protocol-Version, MCP-Session-Id')
+    }
+    if (req.method === 'OPTIONS') {
+      res.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
+      res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, MCP-Protocol-Version, MCP-Session-Id')
+      res.sendStatus(204)
+      return
+    }
+    next()
+  })
+
+  router.all('/mcp', async (req, res, next) => {
+    const auth = req.get('Authorization') || ''
+    const match = /^Bearer ([^\s]+)$/i.exec(auth)
+    let email: string
+    try {
+      if (!match) throw new Error('Missing bearer token')
+      email = await verify(match[1])
+    } catch {
+      res.set('WWW-Authenticate', `Bearer resource_metadata="${metadataUrl}"`)
+      res.status(401).json({ error: 'invalid_token' })
+      return
+    }
+    if (req.method !== 'POST') {
+      res.set('Allow', 'POST, GET, OPTIONS')
+      res.sendStatus(405)
+      return
+    }
+    res.locals.mcpEmail = email
+    next()
+  }, express.json({ limit: '1mb' }), async (req, res) => {
+    const server = new McpServer({ name: 'timelimit', version: '1.0.0' })
+    server.registerTool('usage', {
+      description: 'Read usage for a user and category today or yesterday in the user’s configured time zone.',
+      inputSchema: {
+        user: z.string().min(1).describe('User name'),
+        category: z.string().min(1).describe('Category name'),
+        day: z.enum(['today', 'yesterday']),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    }, async args => {
+      try {
+        const result = await reportUsage(database, res.locals.mcpEmail as string, args)
+        return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+      } catch {
+        return { isError: true, content: [{ type: 'text', text: 'Unable to retrieve usage for this user and category.' }] }
+      }
+    })
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+    res.on('close', () => {
+      void transport.close()
+      void server.close()
+    })
+    try {
+      await server.connect(transport)
+      await transport.handleRequest(req, res, req.body)
+    } catch {
+      if (!res.headersSent) {
+        res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: null })
+      }
+    }
+  })
+  return router
+}
