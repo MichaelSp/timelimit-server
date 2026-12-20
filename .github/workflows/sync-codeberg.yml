@@ -9,6 +9,10 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: sync-codeberg
+  cancel-in-progress: false
+
 jobs:
   sync:
     name: Sync Codeberg upstream
@@ -24,71 +28,58 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Add Codeberg upstream and fetch
+      - name: Resolve repository default branch
+        id: base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git remote add upstream https://codeberg.org/timelimit/timelimit-server.git || true
-          git fetch upstream --tags --prune
+          branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          git fetch origin "$branch"
 
-      - name: Determine upstream default branch
-        id: upstream
+      - name: Fetch Codeberg default branch
         run: |
-          upstream_branch=main
-          if git ls-remote --exit-code --heads upstream main >/dev/null 2>&1; then
-            upstream_branch=main
-          elif git ls-remote --exit-code --heads upstream master >/dev/null 2>&1; then
-            upstream_branch=master
-          else
-            ref=$(git ls-remote --symref upstream HEAD | sed -n 's@^ref: refs/heads/\([^ ]*\).*@\1@p')
-            if [ -n "$ref" ]; then upstream_branch=$ref; fi
-          fi
-          echo "upstream_branch=$upstream_branch" >> $GITHUB_OUTPUT
+          git remote add upstream https://codeberg.org/timelimit/timelimit-server.git
+          git fetch --no-tags upstream HEAD
 
-      - name: Prepare sync branch and merge upstream
+      - name: Merge upstream into sync branch
         id: merge
+        env:
+          BASE: ${{ steps.base.outputs.branch }}
         run: |
-          set -e
-          BRANCH=sync/codeberg
-          echo "Using branch: $BRANCH"
-
-          git fetch origin +refs/heads/$BRANCH:refs/remotes/origin/$BRANCH || true
-
-          if git rev-parse --verify origin/$BRANCH >/dev/null 2>&1; then
-            git checkout -B $BRANCH origin/$BRANCH
-          else
-            git checkout -B $BRANCH
+          upstream=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "$upstream" "origin/$BASE"; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo 'No upstream changes to sync.'
+            exit 0
           fi
 
-          BEFORE=$(git rev-parse --verify HEAD)
+          if git show-ref --verify --quiet refs/remotes/origin/sync/codeberg; then
+            git checkout -B sync/codeberg origin/sync/codeberg
+            git merge --no-edit -X ours "origin/$BASE"
+          else
+            git checkout -b sync/codeberg "origin/$BASE"
+          fi
 
-          # Merge upstream default branch, prefer upstream changes on conflicts
-          git merge --no-edit -s recursive -X theirs upstream/${{ steps.upstream.outputs.upstream_branch }} || true
+          # Prefer upstream changes for content conflicts; fail on unresolved conflicts.
+          git merge --no-edit -s recursive -X theirs "$upstream"
+          echo "needed=true" >> "$GITHUB_OUTPUT"
 
-          AFTER=$(git rev-parse --verify HEAD)
-          echo "before=$BEFORE" >> $GITHUB_OUTPUT
-          echo "after=$AFTER" >> $GITHUB_OUTPUT
+      - name: Push sync branch
+        if: steps.merge.outputs.needed == 'true'
+        run: git push origin HEAD:refs/heads/sync/codeberg
 
-      - name: Push branch if changed
-        if: steps.merge.outputs.before != steps.merge.outputs.after
+      - name: Create pull request if needed
+        if: steps.merge.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ steps.base.outputs.branch }}
         run: |
-          BRANCH=sync/codeberg
-          git push origin HEAD:$BRANCH
-
-      - name: Create or update Pull Request
-        if: steps.merge.outputs.before != steps.merge.outputs.after
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore(sync): update from Codeberg timelimit-server"
-          branch: sync/codeberg
-          title: 'chore(sync): sync with Codeberg timelimit-server'
-          body: |
-            This pull request updates the repository with upstream changes from:
-
-            https://codeberg.org/timelimit/timelimit-server
-
-            This workflow runs daily and updates this PR automatically.
-          base: main
-
-      - name: No changes to sync
-        if: steps.merge.outputs.before == steps.merge.outputs.after
-        run: echo 'No upstream changes detected; nothing to push.'
+          pr=$(gh pr list --head sync/codeberg --base "$BASE" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            gh pr create --head sync/codeberg --base "$BASE" \
+              --title 'chore(sync): sync with Codeberg timelimit-server' \
+              --body 'This pull request updates the repository with upstream changes from https://codeberg.org/timelimit/timelimit-server. This workflow runs daily and updates this PR automatically.'
+          else
+            echo "Pull request #$pr already exists."
+          fi
