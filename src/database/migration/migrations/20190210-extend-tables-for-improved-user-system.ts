@@ -22,7 +22,7 @@ import { attributesVersion3 as userAttributes } from "../../user.js"
 
 export const up: Migration = async ({ context }) => {
   const queryInterface = context.getQueryInterface()
-  context.transaction(
+  await context.transaction(
     {
       type: Transaction.TYPES.EXCLUSIVE,
     },
@@ -61,7 +61,7 @@ export const up: Migration = async ({ context }) => {
 
 export const down: Migration = async ({ context }) => {
   const queryInterface = context.getQueryInterface()
-  context.transaction(
+  await context.transaction(
     {
       type: Transaction.TYPES.EXCLUSIVE,
     },

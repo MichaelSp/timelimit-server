@@ -7,9 +7,10 @@
  * published by the Free Software Foundation, version 3 of the License.
  */
 
-import { Sequelize, Transaction } from 'sequelize'
+import { Transaction } from 'sequelize'
+import { Migration } from '../../main'
 
-export async function up (sequelize: Sequelize) {
+export const up: Migration = async ({ context: sequelize }) => {
   await sequelize.transaction({ type: Transaction.TYPES.EXCLUSIVE }, async (transaction) => {
     const dialect = sequelize.getDialect()
     const isMysql = dialect === 'mysql' || dialect === 'mariadb'
@@ -32,7 +33,7 @@ export async function up (sequelize: Sequelize) {
   })
 }
 
-export async function down (sequelize: Sequelize) {
+export const down: Migration = async ({ context: sequelize }) => {
   await sequelize.transaction({ type: Transaction.TYPES.EXCLUSIVE }, async (transaction) => {
     await sequelize.getQueryInterface().dropTable('DesktopSyncReceipts', { transaction })
   })
