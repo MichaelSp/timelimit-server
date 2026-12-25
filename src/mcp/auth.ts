@@ -8,15 +8,15 @@ export interface McpConfig {
   origins: string[]
 }
 
-function httpsUrl(value: string, name: string): URL {
+function httpsUrl(value: string, name: string, allowQuery = false): URL {
   let url: URL
   try {
     url = new URL(value)
   } catch {
     throw new Error(`Invalid ${name}`)
   }
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-    throw new Error(`Invalid ${name}: expected an HTTPS URL without credentials, query, or fragment`)
+  if (url.protocol !== 'https:' || url.username || url.password || (!allowQuery && url.search) || url.hash) {
+    throw new Error(`Invalid ${name}: expected an HTTPS URL without credentials or fragment${allowQuery ? '' : ' or query'}`)
   }
   return url
 }
@@ -42,10 +42,10 @@ export function readMcpConfig(env: NodeJS.ProcessEnv = process.env): McpConfig |
 }
 
 export function createTokenVerifier(config: McpConfig): (token: string) => Promise<string> {
-  let keySet: RemoteJWKSet | undefined
-  let discovery: Promise<RemoteJWKSet> | undefined
-  async function getKeys() {
-    if (keySet) return keySet
+  let provider: { keySet: RemoteJWKSet; userinfoEndpoint: unknown } | undefined
+  let discovery: Promise<{ keySet: RemoteJWKSet; userinfoEndpoint: unknown }> | undefined
+  async function getProvider() {
+    if (provider) return provider
     if (!discovery) {
       discovery = (async () => {
         const response = await fetch(`${config.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, {
@@ -58,26 +58,50 @@ export function createTokenVerifier(config: McpConfig): (token: string) => Promi
           throw new Error('Invalid OIDC discovery metadata')
         }
         const jwks = httpsUrl(metadata.jwks_uri, 'jwks_uri')
-        keySet = createRemoteJWKSet(jwks, { timeoutDuration: 10000 })
-        return keySet
+        provider = {
+          keySet: createRemoteJWKSet(jwks, { timeoutDuration: 10000 }),
+          userinfoEndpoint: 'userinfo_endpoint' in metadata ? metadata.userinfo_endpoint : undefined,
+        }
+        return provider
       })().finally(() => { discovery = undefined })
     }
     return discovery
   }
   return async token => {
-    const { payload, protectedHeader } = await jwtVerify(token, await getKeys(), {
+    const { keySet, userinfoEndpoint } = await getProvider()
+    const { payload, protectedHeader } = await jwtVerify(token, keySet, {
       issuer: config.issuer, audience: config.audience,
       algorithms: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'],
       requiredClaims: ['iss', 'aud', 'exp', 'sub'],
     })
     // Do not accept an ID token simply because it has the same issuer and audience.
     if ((protectedHeader.typ?.toLowerCase() !== 'at+jwt' && payload.token_use !== 'access') ||
-        payload.token_use === 'id' || payload.email_verified !== true ||
-        typeof payload.email !== 'string' || !payload.email.trim() || payload.email !== payload.email.trim() ||
-        typeof payload.sub !== 'string' || !payload.sub) {
+        payload.token_use === 'id' || typeof payload.sub !== 'string' || !payload.sub ||
+        (payload.email !== undefined &&
+          (typeof payload.email !== 'string' || !payload.email.trim() || payload.email !== payload.email.trim())) ||
+        (payload.email_verified !== undefined && payload.email_verified !== true)) {
       throw new Error('Invalid access token claims')
     }
-    return payload.email
+    if (typeof payload.email === 'string' && payload.email_verified === true) return payload.email
+
+    if (typeof userinfoEndpoint !== 'string') throw new Error('Missing userinfo endpoint')
+    const endpoint = httpsUrl(userinfoEndpoint, 'userinfo_endpoint', true)
+    const response = await fetch(endpoint, {
+      headers: { authorization: `Bearer ${token}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!response.ok) throw new Error('OIDC userinfo failed')
+    const userinfo: unknown = await response.json()
+    if (!userinfo || typeof userinfo !== 'object' ||
+        !('sub' in userinfo) || userinfo.sub !== payload.sub ||
+        !('email' in userinfo) || typeof userinfo.email !== 'string' ||
+        !userinfo.email.trim() || userinfo.email !== userinfo.email.trim() ||
+        !('email_verified' in userinfo) || userinfo.email_verified !== true ||
+        (payload.email !== undefined && payload.email !== userinfo.email)) {
+      throw new Error('Invalid userinfo claims')
+    }
+    return userinfo.email
   }
 }
 

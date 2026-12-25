@@ -16,13 +16,28 @@ test('OIDC access tokens and stateless MCP requests', async () => {
   const jwk = { ...await exportJWK(publicKey), kid: 'key1', alg: 'RS256', use: 'sig' }
   const originalFetch = globalThis.fetch
   let discoveredIssuer = issuer
+  let userinfoEndpoint: unknown = `${issuer}/userinfo`
+  let userinfo: unknown = { sub: 'person', email: 'parent@example.com', email_verified: true }
+  let userinfoStatus = 200
+  let userinfoCalls = 0
+  let lastUserinfoInit: RequestInit | undefined
   const previous = { ...process.env }
   globalThis.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
     if (url === `${issuer}/.well-known/openid-configuration`) {
-      return Response.json({ issuer: discoveredIssuer, jwks_uri: `${issuer}/keys` })
+      return Response.json({ issuer: discoveredIssuer, jwks_uri: `${issuer}/keys`, userinfo_endpoint: userinfoEndpoint })
     }
     if (url === `${issuer}/keys`) return Response.json({ keys: [jwk] })
+    if (url === `${issuer}/userinfo`) {
+      userinfoCalls++
+      lastUserinfoInit = init
+      if (userinfoStatus === 302) {
+        assert.equal(init?.redirect, 'error')
+        throw new TypeError('Redirect not allowed')
+      }
+      if (userinfo === 'malformed') return new Response('{', { status: userinfoStatus })
+      return Response.json(userinfo, { status: userinfoStatus })
+    }
     return originalFetch(input, init)
   }
   process.env.MCP_ENABLED = 'yes'
@@ -40,6 +55,54 @@ test('OIDC access tokens and stateless MCP requests', async () => {
   try {
     const token = await makeToken(claims)
     assert.equal(await verify(token), 'parent@example.com')
+    assert.equal(userinfoCalls, 0)
+    const withoutEmail = { iss: issuer, aud: audience, sub: 'person', exp: claims.exp }
+    const fallbackToken = await makeToken(withoutEmail)
+    assert.equal(await verify(fallbackToken), claims.email)
+    assert.equal(lastUserinfoInit?.redirect, 'error')
+    assert.ok(lastUserinfoInit?.signal)
+    assert.equal(new Headers(lastUserinfoInit?.headers).get('authorization'), `Bearer ${fallbackToken}`)
+    assert.equal(await verify(await makeToken({ ...withoutEmail, email: claims.email })), claims.email)
+    assert.equal(await verify(await makeToken({ ...withoutEmail, email_verified: true })), claims.email)
+    for (const badUserinfo of [
+      { sub: 'other', email: claims.email, email_verified: true },
+      { sub: 'person', email: claims.email, email_verified: false },
+      { sub: 'person', email: claims.email, email_verified: 'true' },
+      { sub: 'person', email: '', email_verified: true },
+      { sub: 'person', email_verified: true },
+      null,
+      'malformed',
+    ]) {
+      userinfo = badUserinfo
+      await assert.rejects(verify(fallbackToken))
+    }
+    userinfo = { sub: 'person', email: 'other@example.com', email_verified: true }
+    await assert.rejects(verify(await makeToken({ ...withoutEmail, email: claims.email })))
+    userinfo = { sub: 'person', email: claims.email, email_verified: true }
+    for (const status of [401, 302]) {
+      userinfoStatus = status
+      await assert.rejects(verify(fallbackToken))
+    }
+    userinfoStatus = 200
+    for (const endpoint of [undefined, '', 'not a URL', 'http://identity.example/userinfo', 'https://user:pass@identity.example/userinfo']) {
+      userinfoEndpoint = endpoint
+      const endpointVerifier = createTokenVerifier(config)
+      assert.equal(await endpointVerifier(token), claims.email)
+      await assert.rejects(endpointVerifier(fallbackToken))
+    }
+    userinfoEndpoint = `${issuer}/userinfo`
+    const callsBeforeInvalid = userinfoCalls
+    for (const bad of [
+      await makeToken({ ...withoutEmail, iss: 'https://other.example' }),
+      await makeToken({ ...withoutEmail, aud: 'other' }),
+      await makeToken({ ...withoutEmail, exp: Math.floor(Date.now() / 1000) - 1 }),
+      await makeToken({ ...withoutEmail, token_use: 'id' }),
+      await makeToken(withoutEmail, { typ: 'JWT' }),
+      await makeToken(withoutEmail, { key: otherKey }),
+      await makeToken({ ...withoutEmail, email_verified: false }),
+      await makeToken({ ...withoutEmail, email: '' }),
+    ]) await assert.rejects(verify(bad))
+    assert.equal(userinfoCalls, callsBeforeInvalid)
     for (const bad of [
       await makeToken({ ...claims, iss: 'https://other.example' }),
       await makeToken({ ...claims, aud: 'other' }),
@@ -63,10 +126,12 @@ test('OIDC access tokens and stateless MCP requests', async () => {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     try {
       const metadata = await originalFetch(`${base}/.well-known/oauth-protected-resource/mcp`)
-      assert.deepEqual(await metadata.json(), { resource: audience, authorization_servers: [issuer], bearer_methods_supported: ['header'] })
+      assert.deepEqual(await metadata.json(), { resource: audience, authorization_servers: [issuer],
+        bearer_methods_supported: ['header'], scopes_supported: ['openid', 'email'] })
       const missing = await originalFetch(`${base}/mcp`, { method: 'POST' })
       assert.equal(missing.status, 401)
       assert.match(missing.headers.get('www-authenticate') || '', /oauth-protected-resource\/mcp/)
+      assert.match(missing.headers.get('www-authenticate') || '', /scope="openid email"/)
       const invalid = await originalFetch(`${base}/mcp`, { method: 'POST', headers: { authorization: 'Bearer invalid' } })
       assert.equal(invalid.status, 401)
       const forbidden = await originalFetch(`${base}/mcp`, { method: 'POST', headers: { origin: 'https://evil.example' } })
@@ -88,8 +153,9 @@ test('OIDC access tokens and stateless MCP requests', async () => {
       const usage = await call('tools/call', { name: 'usage', arguments: { user: 'child', category: 'games', day: 'today' } })
       const usageBody = await usage.json() as { result: { isError: boolean } }
       assert.equal(usageBody.result.isError, true)
-      const get = await originalFetch(`${base}/mcp`, { headers: { authorization: `Bearer ${token}` } })
+      const get = await originalFetch(`${base}/mcp`, { headers: { authorization: `Bearer ${fallbackToken}` } })
       assert.equal(get.status, 405)
+      assert.equal(new Headers(lastUserinfoInit?.headers).get('authorization'), `Bearer ${fallbackToken}`)
       for (let i = 0; i < 54; i++) {
         const response = await originalFetch(`${base}/mcp`, { method: 'POST' })
         assert.equal(response.status, 401)
