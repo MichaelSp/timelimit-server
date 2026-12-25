@@ -27,6 +27,7 @@ export function createMcpRouter(database: SimpleDatabase) {
       resource: config.resource,
       authorization_servers: [config.issuer],
       bearer_methods_supported: ['header'],
+      scopes_supported: ['openid', 'email'],
     })
   })
 
@@ -73,7 +74,7 @@ export function createMcpRouter(database: SimpleDatabase) {
       if (!match) throw new Error('Missing bearer token')
       email = await verify(match[1])
     } catch {
-      res.set('WWW-Authenticate', `Bearer resource_metadata="${metadataUrl}"`)
+      res.set('WWW-Authenticate', `Bearer resource_metadata="${metadataUrl}", scope="openid email"`)
       res.status(401).json({ error: 'invalid_token' })
       return
     }
