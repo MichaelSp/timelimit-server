@@ -8,7 +8,9 @@ image:
   repository: ghcr.io/michaelsp/timelimit-server/timelimit
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: "latest"
+  tag: ""
+  # Set during release packaging to pin the default image.
+  releaseDigest: ""
 
 imagePullSecrets: []
 nameOverride: ""

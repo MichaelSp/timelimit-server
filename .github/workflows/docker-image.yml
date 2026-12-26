@@ -1,55 +1,266 @@
-name: Docker Image CI
+name: Docker - Build and Publish
 
 on:
   push:
-    branches: ["master"]
-    paths-ignore:
-      - .github/workflows/helm-chart-publish.yml
-      - .github/workflows/release.yml
-      - charts/**
+    branches: [master]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/michaelsp/timelimit-server/timelimit
+
 jobs:
-  build:
+  check:
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build:ts
+      - name: Run MCP tests
+        run: node --test build/mcp/*.test.js
+
+  build-pr:
+    if: github.event_name == 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build Docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha
+
+  build-and-push:
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
+    needs: check
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-master
+      queue: max
     permissions:
       contents: write
       packages: write
-      pull-requests: write
-
+      pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inspect app release draft
+        id: draft
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              ...context.repo,
+              per_page: 100,
+            })
+            const stable = /^docker-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+            const drafts = releases.filter(release => release.draft && stable.test(release.tag_name))
+            const published = releases.filter(release =>
+              !release.draft && !release.prerelease && stable.test(release.tag_name))
+            core.setOutput('published_tags', published.map(release => release.tag_name).join('\n'))
+            if (drafts.length > 1) throw new Error('Multiple stable Docker release drafts exist')
+            if (drafts.length === 0) return
+            const draft = drafts[0]
+            if (!/^[0-9a-f]{40}$/.test(draft.target_commitish)) {
+              throw new Error('Docker draft target must be a full commit SHA')
+            }
+            if ((draft.body || '').includes('<!-- timelimit-release-version-frozen -->')) {
+              throw new Error('Docker draft is frozen for chart publication')
+            }
+            core.setOutput('sha', draft.target_commitish)
+      - name: Skip stale release builds
+        id: freshness
+        env:
+          EVENT_SHA: ${{ github.sha }}
+          DRAFT_SHA: ${{ steps.draft.outputs.sha }}
+          PUBLISHED_TAGS: ${{ steps.draft.outputs.published_tags }}
+        run: |
+          set -euo pipefail
+          is_ancestor() {
+            local status
+            if git merge-base --is-ancestor "$1" "$2"; then
+              return 0
+            else
+              status=$?
+              if (( status != 1 )); then exit "$status"; fi
+              return 1
+            fi
+          }
+          if [[ -n "$DRAFT_SHA" ]]; then
+            git cat-file -e "$DRAFT_SHA^{commit}"
+            if [[ "$DRAFT_SHA" != "$EVENT_SHA" ]] && is_ancestor "$EVENT_SHA" "$DRAFT_SHA"; then
+              echo 'Skipping an event older than the current draft'
+              echo 'build=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            elif ! is_ancestor "$DRAFT_SHA" "$EVENT_SHA"; then
+              echo 'Draft and event commits have diverged' >&2
+              exit 1
+            fi
+          fi
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] || continue
+            commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+            if is_ancestor "$commit" refs/remotes/origin/master && is_ancestor "$EVENT_SHA" "$commit"; then
+              echo "Skipping an event already covered by $tag"
+              echo 'build=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done <<< "$PUBLISHED_TAGS"
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+      - name: Select reachable stable app baseline
+        if: steps.freshness.outputs.build == 'true'
+        id: baseline
+        env:
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          stable='^(docker-)?v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          for prefix in docker- ''; do
+            while IFS= read -r tag; do
+              [[ "$tag" =~ $stable ]] || continue
+              if git merge-base --is-ancestor "refs/tags/$tag^{commit}" "$EVENT_SHA"; then
+                echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+                echo "tag=${tag#"$prefix"}" >> "$GITHUB_OUTPUT"
+                exit 0
+              else
+                status=$?
+                if (( status != 1 )); then exit "$status"; fi
+              fi
+            done < <(git tag -l "${prefix}v*" --sort=-version:refname)
+          done
+          echo 'No reachable stable app tag found' >&2
+          exit 1
+      - name: Get next version
+        if: steps.freshness.outputs.build == 'true'
+        id: semver
+        uses: ietf-tools/semver-action@46feaa27e7375da0e3d602721e9fb9573598b880 # v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: ${{ github.sha }}
+          prefix: ${{ steps.baseline.outputs.prefix }}
+          fromTag: ${{ steps.baseline.outputs.tag }}
+          patchList: fix, chore, docs, perf
+          noVersionBumpBehavior: patch
+          noNewCommitBehavior: current
+          skipInvalidTags: true
+      - name: Set Docker release version
+        if: steps.freshness.outputs.build == 'true'
+        id: version
+        env:
+          NEXT_VERSION: ${{ steps.semver.outputs.nextNoPrefix }}
+        run: |
+          echo "tag=docker-$NEXT_VERSION" >> "$GITHUB_OUTPUT"
+          echo "plain=${NEXT_VERSION#v}" >> "$GITHUB_OUTPUT"
+      - name: Set up QEMU
+        if: steps.freshness.outputs.build == 'true'
+        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
       - name: Set up Docker Buildx
+        if: steps.freshness.outputs.build == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - name: Get Latest Version
-        uses: actions-ecosystem/action-get-latest-tag@b7c32daec3395a9616f88548363a42652b22d435 # v1
-        id: get-latest-tag
-        with:
-          semver_only: true
-          initial_version: 0.0.0
-          with_initial_version: true
-      - name: Get New Version
-        uses: actions-ecosystem/action-bump-semver@34e334551143a5301f38c830e44a22273c6ff5c5 # v1
-        id: bump-semver
-        with:
-          current_version: ${{ steps.get-latest-tag.outputs.tag }}
-
-      - name: Login to Docker Hub
+      - name: Log in to Container Registry
+        if: steps.freshness.outputs.build == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
+      - name: Extract metadata
+        if: steps.freshness.outputs.build == 'true'
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=raw,value=${{ steps.version.outputs.tag }}
+            type=raw,value=latest
+      - name: Build and push Docker image
+        if: steps.freshness.outputs.build == 'true'
+        id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
-          push: ${{ github.ref == 'refs/heads/master' }}
-          tags: ghcr.io/michaelsp/timelimit-server/timelimit:${{ steps.bump-semver.outputs.new_version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Release
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: |
+            type=registry,ref=${{ env.IMAGE }}:buildcache
+            type=gha
+          cache-to: |
+            type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
+            type=gha,mode=max
+      - name: Validate image digest
+        if: steps.freshness.outputs.build == 'true'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo 'Invalid image digest' >&2
+            exit 1
+          fi
+      - name: Create or update draft release
+        if: steps.freshness.outputs.build == 'true'
+        id: release
+        uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
         with:
-          tag_name: ${{ steps.bump-semver.outputs.new_version }}
+          version: ${{ steps.version.outputs.plain }}
+          tag: ${{ steps.version.outputs.tag }}
+          from: ${{ format('{0}{1}', steps.baseline.outputs.prefix, steps.baseline.outputs.tag) }}
+          commitish: ${{ github.sha }}
+          publish: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Record built image digest
+        if: steps.freshness.outputs.build == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          EVENT_SHA: ${{ github.sha }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        with:
+          script: |
+            const { RELEASE_ID, RELEASE_TAG, EVENT_SHA, IMAGE_DIGEST } = process.env
+            if (!/^[1-9]\d*$/.test(RELEASE_ID)) throw new Error('Invalid draft release ID')
+            if (!/^sha256:[0-9a-f]{64}$/.test(IMAGE_DIGEST)) throw new Error('Invalid image digest')
+            const { data: release } = await github.rest.repos.getRelease({
+              ...context.repo,
+              release_id: Number(RELEASE_ID),
+            })
+            if (!release.draft || release.tag_name !== RELEASE_TAG || release.target_commitish !== EVENT_SHA) {
+              throw new Error('Draft release does not match the built image')
+            }
+            const body = (release.body || '').replace(/<!-- timelimit-image-digest:[\s\S]*? -->/g, '').trimEnd()
+            await github.rest.repos.updateRelease({
+              ...context.repo,
+              release_id: Number(RELEASE_ID),
+              body: `${body}\n\n<!-- timelimit-image-digest:${IMAGE_DIGEST} -->`,
+            })
