@@ -3,53 +3,63 @@ name: Docker Image CI
 on:
   push:
     branches: ["master"]
-    paths-ignore:
-      - .github/workflows/helm-chart-publish.yml
-      - .github/workflows/release.yml
-      - charts/**
   workflow_dispatch:
+
+concurrency:
+  group: app-release
+  queue: max
+
 jobs:
   build:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
-      pull-requests: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
+        with:
+          ref: refs/heads/master
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - name: Fetch current release branch and tags
+        run: git fetch origin +refs/heads/master:refs/remotes/origin/master --tags
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - name: Get Latest Version
-        uses: actions-ecosystem/action-get-latest-tag@b7c32daec3395a9616f88548363a42652b22d435 # v1
-        id: get-latest-tag
-        with:
-          semver_only: true
-          initial_version: 0.0.0
-          with_initial_version: true
-      - name: Get New Version
-        uses: actions-ecosystem/action-bump-semver@34e334551143a5301f38c830e44a22273c6ff5c5 # v1
-        id: bump-semver
-        with:
-          current_version: ${{ steps.get-latest-tag.outputs.tag }}
-
-      - name: Login to Docker Hub
+      - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
+      - name: Recover interrupted releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_BRANCH_REF: refs/remotes/origin/master
+        run: node scripts/publish-semantic-release.js recover
+      - name: Calculate release
+        id: release
+        env:
+          RELEASE_BRANCH_REF: refs/remotes/origin/master
+        run: node scripts/semantic-release.js >> "$GITHUB_OUTPUT"
+      - name: Build and push staging image
+        if: steps.release.outputs.release == 'true'
+        id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
-          push: ${{ github.ref == 'refs/heads/master' }}
-          tags: ghcr.io/michaelsp/timelimit-server/timelimit:${{ steps.bump-semver.outputs.new_version }}
+          push: true
+          tags: ghcr.io/michaelsp/timelimit-server/timelimit:staging-${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Release
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
-        with:
-          tag_name: ${{ steps.bump-semver.outputs.new_version }}
+      - name: Reserve tag and publish release
+        if: steps.release.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.release.outputs.version }}
+          COMMIT: ${{ steps.release.outputs.commit }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: node scripts/publish-semantic-release.js publish "$VERSION" "$COMMIT" "$DIGEST"

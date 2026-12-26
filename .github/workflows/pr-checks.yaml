@@ -15,6 +15,7 @@ jobs:
           node-version: 26
           cache: "npm"
       - run: npm ci
+      - run: node --test scripts/semantic-release.test.js scripts/publish-semantic-release.test.js
       - run: npm run lint
       - run: npm run build:ts
 
