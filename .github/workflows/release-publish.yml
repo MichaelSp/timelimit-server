@@ -1,0 +1,256 @@
+name: Release - Publish Weekly
+
+on:
+  schedule:
+    - cron: "0 8 * * 1" # Mondays, 08:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io
+  CHART_PATH: charts/timelimit
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-master
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      actions: write
+      contents: write
+      packages: write
+
+    steps:
+      - name: Find pending Docker release
+        id: draft
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              ...context.repo, per_page: 100
+            });
+            const drafts = releases.filter(r => r.draft && /^docker-v\d+\.\d+\.\d+$/.test(r.tag_name));
+            if (drafts.length > 1) {
+              throw new Error('Multiple Docker drafts found; resolve duplicates before publishing.');
+            }
+            const draft = drafts[0];
+            if (!draft) {
+              core.info('No draft release; nothing to publish.');
+              return;
+            }
+            if (!/^[0-9a-f]{40}$/.test(draft.target_commitish)) {
+              throw new Error('Draft must target an exact built commit SHA.');
+            }
+            const digests = [...(draft.body || '').matchAll(/<!-- timelimit-image-digest:(sha256:[0-9a-f]{64}) -->/g)];
+            if (digests.length !== 1) {
+              throw new Error('Draft must contain exactly one valid image digest marker.');
+            }
+            core.setOutput('id', draft.id);
+            core.setOutput('tag', draft.tag_name);
+            core.setOutput('sha', draft.target_commitish);
+            core.setOutput('digest', digests[0][1]);
+
+      - name: Log in to Container Registry
+        if: steps.draft.outputs.tag != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify published image digest
+        if: steps.draft.outputs.tag != ''
+        env:
+          RELEASE_TAG: ${{ steps.draft.outputs.tag }}
+          RELEASE_DIGEST: ${{ steps.draft.outputs.digest }}
+        run: |
+          image="${REGISTRY}/${GITHUB_REPOSITORY,,}/timelimit"
+          digest=$(docker buildx imagetools inspect "$image:$RELEASE_TAG" --format '{{json .Manifest}}' | jq -r '.digest')
+          if [ "$digest" != "$RELEASE_DIGEST" ]; then
+            echo "Image digest '$digest' does not match draft digest '$RELEASE_DIGEST'." >&2
+            exit 1
+          fi
+
+      - name: Checkout release commit
+        if: steps.draft.outputs.tag != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.draft.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Find latest reachable chart tag
+        if: steps.draft.outputs.tag != ''
+        id: chart_base
+        env:
+          RELEASE_SHA: ${{ steps.draft.outputs.sha }}
+        run: |
+          tag=$(git tag --merged "$RELEASE_SHA" --list 'timelimit-*' | grep -E '^timelimit-[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ -z "$tag" ]; then
+            echo 'No reachable stable chart tag found.' >&2
+            exit 1
+          fi
+          echo "version=${tag#timelimit-}" >> "$GITHUB_OUTPUT"
+
+      - name: Calculate chart version
+        if: steps.draft.outputs.tag != ''
+        id: chart_version
+        uses: ietf-tools/semver-action@46feaa27e7375da0e3d602721e9fb9573598b880 # v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: ${{ steps.draft.outputs.sha }}
+          prefix: timelimit-
+          fromTag: ${{ steps.chart_base.outputs.version }}
+          noNewCommitBehavior: current
+          noVersionBumpBehavior: patch
+          patchList: fix,chore,docs,perf
+          skipInvalidTags: true
+
+      - name: Set up Helm
+        if: steps.draft.outputs.tag != ''
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: "latest"
+
+      - name: Package matching Helm chart
+        if: steps.draft.outputs.tag != ''
+        env:
+          CHART_VERSION: ${{ steps.chart_version.outputs.nextStrictNoPrefix }}
+          RELEASE_TAG: ${{ steps.draft.outputs.tag }}
+          RELEASE_DIGEST: ${{ steps.draft.outputs.digest }}
+        run: |
+          yq eval -i '.version = strenv(CHART_VERSION) | .appVersion = strenv(RELEASE_TAG)' "$CHART_PATH/Chart.yaml"
+          yq eval -i '.image.releaseDigest = strenv(RELEASE_DIGEST)' "$CHART_PATH/values.yaml"
+          helm dependency build "$CHART_PATH"
+          helm lint "$CHART_PATH"
+          mkdir -p .cr-release-packages
+          helm package "$CHART_PATH" --destination .cr-release-packages
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
+
+      - name: Find existing Helm chart asset
+        if: steps.draft.outputs.tag != ''
+        id: chart_asset
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          CHART_VERSION: ${{ steps.chart_version.outputs.nextStrictNoPrefix }}
+        with:
+          script: |
+            const tag = `timelimit-${process.env.CHART_VERSION}`;
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              ...context.repo, per_page: 100
+            });
+            const matches = releases.filter(release => release.tag_name === tag);
+            if (matches.length > 1) {
+              throw new Error(`Multiple chart releases found for ${tag}.`);
+            }
+            const release = matches[0];
+            if (!release) return;
+            const name = `${tag}.tgz`;
+            const assets = release.assets.filter(asset => asset.name === name);
+            if (assets.length > 1 || (!release.draft && assets.length !== 1)) {
+              throw new Error(`Existing chart release ${tag} must have exactly one ${name}.`);
+            }
+            core.setOutput('id', release.id);
+            core.setOutput('draft', String(release.draft));
+            core.setOutput('asset_name', name);
+            if (assets.length) core.setOutput('asset_id', assets[0].id);
+
+      - name: Reuse and verify existing Helm chart asset
+        if: steps.chart_asset.outputs.asset_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHART_ASSET_ID: ${{ steps.chart_asset.outputs.asset_id }}
+          CHART_ASSET: ${{ steps.chart_asset.outputs.asset_name }}
+          RELEASE_TAG: ${{ steps.draft.outputs.tag }}
+          RELEASE_DIGEST: ${{ steps.draft.outputs.digest }}
+        run: |
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$CHART_ASSET_ID" > ".cr-release-packages/$CHART_ASSET"
+          metadata=$(helm show chart ".cr-release-packages/$CHART_ASSET")
+          app_version=$(printf '%s\n' "$metadata" | yq eval -r '.appVersion' -)
+          digest=$(helm show values ".cr-release-packages/$CHART_ASSET" | yq eval -r '.image.releaseDigest' -)
+          if [ "$app_version" != "$RELEASE_TAG" ] || [ "$digest" != "$RELEASE_DIGEST" ]; then
+            echo "Existing chart appVersion or image digest does not match the draft." >&2
+            exit 1
+          fi
+
+      - name: Freeze Docker draft version
+        if: steps.draft.outputs.tag != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DRAFT_ID: ${{ steps.draft.outputs.id }}
+        with:
+          script: |
+            const release_id = Number(process.env.DRAFT_ID);
+            const { data: draft } = await github.rest.repos.getRelease({ ...context.repo, release_id });
+            const marker = '<!-- timelimit-release-version-frozen -->';
+            const body = draft.body || '';
+            if (!body.includes(marker)) {
+              await github.rest.repos.updateRelease({
+                ...context.repo, release_id,
+                body: `${body}${body ? '\n\n' : ''}${marker}`
+              });
+            }
+
+      - name: Resume existing chart draft
+        if: steps.chart_asset.outputs.draft == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          CHART_RELEASE_ID: ${{ steps.chart_asset.outputs.id }}
+          CHART_ASSET_ID: ${{ steps.chart_asset.outputs.asset_id }}
+          CHART_ASSET: ${{ steps.chart_asset.outputs.asset_name }}
+          RELEASE_SHA: ${{ steps.draft.outputs.sha }}
+        with:
+          script: |
+            const release_id = Number(process.env.CHART_RELEASE_ID);
+            if (!process.env.CHART_ASSET_ID) {
+              const fs = require('fs');
+              const data = fs.readFileSync(`.cr-release-packages/${process.env.CHART_ASSET}`);
+              await github.rest.repos.uploadReleaseAsset({
+                ...context.repo, release_id, name: process.env.CHART_ASSET, data,
+                headers: { 'content-type': 'application/gzip', 'content-length': data.length }
+              });
+            }
+            await github.rest.repos.updateRelease({
+              ...context.repo, release_id, draft: false,
+              target_commitish: process.env.RELEASE_SHA, make_latest: 'false'
+            });
+
+      - name: Publish Helm chart and Pages index
+        if: steps.draft.outputs.tag != ''
+        uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957 # v1.9.0
+        with:
+          skip_packaging: true
+          skip_existing: true
+          mark_as_latest: false
+        env:
+          CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push Helm chart to OCI registry
+        if: steps.draft.outputs.tag != ''
+        env:
+          CHART_VERSION: ${{ steps.chart_version.outputs.nextStrictNoPrefix }}
+        run: |
+          OWNER_LC="${GITHUB_REPOSITORY_OWNER,,}"
+          helm push ".cr-release-packages/timelimit-${CHART_VERSION}.tgz" "oci://${REGISTRY}/${OWNER_LC}/timelimit-server/charts"
+
+      # Publish last so a failed chart publication leaves the draft available for retry.
+      - name: Publish draft release
+        if: steps.draft.outputs.tag != ''
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          tag_name: ${{ steps.draft.outputs.tag }}
+          target_commitish: ${{ steps.draft.outputs.sha }}
+          draft: false
+          make_latest: true
+
+      - name: Build pending master changes
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo, workflow_id: 'docker-image.yml', ref: 'master'
+            });

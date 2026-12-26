@@ -7,18 +7,18 @@ This Readme became too long. Due to that, it was split into [mutliple files](htt
 ### Usage Docker
 
 ```shell
-$ docker pull ghcr.io/michaelsp/timelimit-server/timelimit:v1.17.0
+$ docker pull ghcr.io/michaelsp/timelimit-server/timelimit:v2.44.0
 ```
 
 [Latest Docker image version](https://github.com/MichaelSp/timelimit-server/pkgs/container/timelimit-server%2Ftimelimit)
 
-### App releases
+### Releases
 
-Pushes to `master` use the GitHub Tag Action to analyze commits since the previous stable app tag. Conventional `feat` commits increment the minor version; `fix` and `perf` increment the patch version. Breaking changes, including `!` after the type or scope and `BREAKING CHANGE:` or `BREAKING-CHANGE:` notes, increment the major version. The action's conventional-commit parser determines which notes count, including in commit bodies. The highest applicable increment wins; other commits do not trigger a release. The initial baseline is `v0.0.0`, and release tags use `vMAJOR.MINOR.PATCH`. Chart releases are separate.
+Pushes to `master` build the image at `ghcr.io/michaelsp/timelimit-server/timelimit` and update a draft GitHub release. App release tags use `docker-v2.x`; the first Docker-tagged version is calculated from the previous app release `v2.44.0`, and subsequent versions use Docker tags.
 
-The release workflow queues runs and has three jobs: create the version tag, build and push the Docker image, and publish the GitHub release. If the image or release job fails, use **Re-run failed jobs** on that run: successful jobs retain their outputs, so a failed image build uses the same tag and commit, and a failed GitHub release can be retried without rebuilding the image. Do not use **Re-run all jobs** to recover an interrupted release: the existing tag can change version selection. If the version/tag job fails after creating a tag, stop and inspect the tag, image and release before manual recovery; do not blindly delete or move tags. Not every partial failure is automatically recoverable.
+Every Monday at 08:00 UTC, or when manually triggered, the release workflow publishes the Helm chart and then the draft release. Chart versions are independent of app versions and continue in the `v4.x` series. Charts are available through the Helm Pages repository below and as OCI artifacts at `ghcr.io/michaelsp/timelimit-server/charts/timelimit`. The release workflow does not publish an npm package.
 
-GHCR image tags are mutable. The workflow checks the staged image digest before promoting a version tag and fails on conflicts, but GHCR tag promotion has no compare-and-swap operation. The workflow queue cannot protect against concurrent external writers; registry-enforced immutability is required for that protection. A rebuilt image can have a different digest on retry and require manual investigation. Restrict package write access and protect release tags from updates and deletion.
+Published charts pin the default application image to the release digest. Setting `image.tag` selects a different image tag without inheriting that digest. If publishing partially fails, the draft is frozen until publishing resumes; the workflow then catches up on later pushes.
 
 ### Usage Helm
 

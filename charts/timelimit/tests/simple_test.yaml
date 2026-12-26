@@ -3,11 +3,22 @@ templates:
   - deployment.yaml
 chart:
   version: 0.2.8
-  appVersion: 1.17.1
 tests:
   - it: Matches the snapshot
     asserts:
       - matchSnapshot: {}
+  - it: Uses the chart appVersion as the default image tag
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/michaelsp/timelimit-server/timelimit:v2.44.0
+  - it: Allows overriding the image tag
+    set:
+      image.tag: custom-tag
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/michaelsp/timelimit-server/timelimit:custom-tag
   - it: Supports DB_DRIVER
     set:
       mariadb:

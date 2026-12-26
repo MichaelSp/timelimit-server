@@ -7,7 +7,7 @@ Matches the snapshot:
         app.kubernetes.io/instance: RELEASE-NAME
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: timelimit
-        app.kubernetes.io/version: 1.17.1
+        app.kubernetes.io/version: v2.44.0
         helm.sh/chart: timelimit-0.2.8
       name: RELEASE-NAME-timelimit
     spec:
@@ -47,7 +47,7 @@ Matches the snapshot:
                     secretKeyRef:
                       key: the-key
                       name: the-secret-name
-              image: ghcr.io/michaelsp/timelimit-server/timelimit:latest
+              image: ghcr.io/michaelsp/timelimit-server/timelimit:v2.44.0
               imagePullPolicy: IfNotPresent
               livenessProbe:
                 httpGet:
@@ -75,7 +75,7 @@ Supports DB_DRIVER:
         app.kubernetes.io/instance: RELEASE-NAME
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: timelimit
-        app.kubernetes.io/version: 1.17.1
+        app.kubernetes.io/version: v2.44.0
         helm.sh/chart: timelimit-0.2.8
       name: RELEASE-NAME-timelimit
     spec:
@@ -115,7 +115,7 @@ Supports DB_DRIVER:
                     secretKeyRef:
                       key: the-key
                       name: the-secret-name
-              image: ghcr.io/michaelsp/timelimit-server/timelimit:latest
+              image: ghcr.io/michaelsp/timelimit-server/timelimit:v2.44.0
               imagePullPolicy: IfNotPresent
               livenessProbe:
                 httpGet:
@@ -143,7 +143,7 @@ Supports mariadb.enabled true:
         app.kubernetes.io/instance: RELEASE-NAME
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: timelimit
-        app.kubernetes.io/version: 1.17.1
+        app.kubernetes.io/version: v2.44.0
         helm.sh/chart: timelimit-0.2.8
       name: RELEASE-NAME-timelimit
     spec:
@@ -183,7 +183,7 @@ Supports mariadb.enabled true:
                     secretKeyRef:
                       key: the-key
                       name: the-secret-name
-              image: ghcr.io/michaelsp/timelimit-server/timelimit:latest
+              image: ghcr.io/michaelsp/timelimit-server/timelimit:v2.44.0
               imagePullPolicy: IfNotPresent
               livenessProbe:
                 httpGet:

@@ -1,0 +1,18 @@
+suite: Release image digest
+templates:
+  - deployment.yaml
+set:
+  image.releaseDigest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+tests:
+  - it: Pins the default image to the release digest
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/michaelsp/timelimit-server/timelimit:v2.44.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  - it: Does not pin an overridden image tag to the release digest
+    set:
+      image.tag: custom-tag
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/michaelsp/timelimit-server/timelimit:custom-tag
