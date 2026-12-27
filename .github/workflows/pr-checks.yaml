@@ -5,6 +5,23 @@ on:
     branches: ["master"]
 
 jobs:
+  release-draft:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate release draft configuration
+        uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
+        with:
+          config-name: file:release-drafter.yml
+          from: ${{ github.event.pull_request.base.sha }}
+          commitish: ${{ github.event.pull_request.head.sha }}
+          version: 0.0.0
+          tag: docker-v0.0.0
+          dry-run: true
+
   build:
     runs-on: ubuntu-latest
     permissions:
