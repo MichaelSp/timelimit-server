@@ -4,9 +4,41 @@ import { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import express from 'express'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { SimpleDatabase } from '../database/simple'
+import { SimpleDatabase, SimpleDatabaseTransaction } from '../database/simple'
 import { createTokenVerifier, readMcpConfig } from './auth'
 import { createMcpRouter } from './index'
+
+type Row = Record<string, string | number>
+
+function usageDatabase (dayOfEpoch: number) {
+  const users: Row[] = [
+    { familyId: 'family-a', userId: 'parent', type: 'parent', mail: 'parent@example.com' },
+    { familyId: 'family-a', userId: 'child', name: 'child', timeZone: 'UTC' },
+    { familyId: 'family-b', userId: 'child', name: 'child', timeZone: 'UTC' },
+  ]
+  const categories: Row[] = [
+    { familyId: 'family-a', childId: 'child', categoryId: 'games', title: 'games' },
+    { familyId: 'family-b', childId: 'child', categoryId: 'games', title: 'games' },
+  ]
+  const usage: Row[] = [
+    { familyId: 'family-b', categoryId: 'games', dayOfEpoch, startMinuteOfDay: 0, endMinuteOfDay: 1439, usedTime: 999999 },
+    { familyId: 'family-a', categoryId: 'games', dayOfEpoch, startMinuteOfDay: 600, endMinuteOfDay: 700, usedTime: 123 },
+    { familyId: 'family-a', categoryId: 'games', dayOfEpoch, startMinuteOfDay: 0, endMinuteOfDay: 1439, usedTime: 3600000 },
+  ]
+  const model = (rows: Row[]) => ({
+    findAll: async ({ where }: { where: Record<string, unknown> }) =>
+      rows.filter(row => Object.entries(where).every(([key, value]) => row[key] === value)),
+    findOne: async ({ where }: { where: Record<string, unknown> }) =>
+      rows.find(row => Object.entries(where).every(([key, value]) => row[key] === value)) || null,
+  })
+  const transaction = {
+    legacy: { database: { user: model(users), category: model(categories), usedTime: model(usage) }, transaction: {} },
+  } as unknown as SimpleDatabaseTransaction
+  const database = {
+    transaction: async <T>(inner: (t: SimpleDatabaseTransaction) => Promise<T>) => inner(transaction),
+  } as unknown as SimpleDatabase
+  return { database, users }
+}
 
 test('OIDC access tokens and stateless MCP requests', async () => {
   const issuer = 'https://identity.example'
@@ -119,8 +151,10 @@ test('OIDC access tokens and stateless MCP requests', async () => {
     await assert.rejects(createTokenVerifier(config)(token))
     discoveredIssuer = issuer
 
+    const dayOfEpoch = Math.floor(Date.now() / 86400000)
+    const fixture = usageDatabase(dayOfEpoch)
     const app = express()
-    app.use(createMcpRouter({} as SimpleDatabase))
+    app.use(createMcpRouter(fixture.database))
     const server = app.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -136,7 +170,8 @@ test('OIDC access tokens and stateless MCP requests', async () => {
       assert.equal(invalid.status, 401)
       const forbidden = await originalFetch(`${base}/mcp`, { method: 'POST', headers: { origin: 'https://evil.example' } })
       assert.equal(forbidden.status, 403)
-      const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json',
+      const mixedCaseToken = await makeToken({ ...claims, email: 'Parent@Example.COM' })
+      const headers = { authorization: `Bearer ${mixedCaseToken}`, 'content-type': 'application/json',
         accept: 'application/json, text/event-stream', origin: 'https://client.example' }
       const call = (method: string, params: object) => originalFetch(`${base}/mcp`, {
         method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -151,12 +186,30 @@ test('OIDC access tokens and stateless MCP requests', async () => {
       const toolsBody = await tools.json() as { result: { tools: { name: string }[] } }
       assert.deepEqual(toolsBody.result.tools.map(tool => tool.name), ['usage'])
       const usage = await call('tools/call', { name: 'usage', arguments: { user: 'child', category: 'games', day: 'today' } })
-      const usageBody = await usage.json() as { result: { isError: boolean } }
-      assert.equal(usageBody.result.isError, true)
+      const usageBody = await usage.json() as { result: { isError?: boolean; content: { type: string; text: string }[] } }
+      assert.equal(usage.status, 200)
+      assert.notEqual(usageBody.result.isError, true)
+      assert.equal(usageBody.result.content[0].type, 'text')
+      assert.deepEqual(JSON.parse(usageBody.result.content[0].text), {
+        user: 'child', category: 'games', day: 'today',
+        date: new Date(dayOfEpoch * 86400000).toISOString().slice(0, 10),
+        timezone: 'UTC', usedTimeMilliseconds: 3600000,
+      })
+      const missingUser = await call('tools/call', { name: 'usage', arguments: { user: 'Child', category: 'games', day: 'today' } })
+      const missingUserBody = await missingUser.json() as { result: { isError: boolean; content: { text: string }[] } }
+      assert.equal(missingUser.status, 200)
+      assert.equal(missingUserBody.result.isError, true)
+      assert.equal(missingUserBody.result.content[0].text, 'Unable to retrieve usage for this user and category.')
+      fixture.users.push({ familyId: 'family-b', userId: 'parent', type: 'parent', mail: 'PARENT@example.com' })
+      const ambiguous = await call('tools/call', { name: 'usage', arguments: { user: 'child', category: 'games', day: 'today' } })
+      const ambiguousBody = await ambiguous.json() as { result: { isError: boolean; content: { text: string }[] } }
+      assert.equal(ambiguous.status, 200)
+      assert.equal(ambiguousBody.result.isError, true)
+      assert.equal(ambiguousBody.result.content[0].text, 'Unable to retrieve usage for this user and category.')
       const get = await originalFetch(`${base}/mcp`, { headers: { authorization: `Bearer ${fallbackToken}` } })
       assert.equal(get.status, 405)
       assert.equal(new Headers(lastUserinfoInit?.headers).get('authorization'), `Bearer ${fallbackToken}`)
-      for (let i = 0; i < 54; i++) {
+      for (let i = 0; i < 52; i++) {
         const response = await originalFetch(`${base}/mcp`, { method: 'POST' })
         assert.equal(response.status, 401)
       }

@@ -7,16 +7,20 @@ export async function reportUsage (
   email: string,
   args: { user: string; category: string; day: 'today' | 'yesterday' },
 ): Promise<unknown> {
-  if (!email) throw new Error('Parent account not found or ambiguous')
+  if (typeof email !== 'string' || !email) throw new Error('Parent account not found or ambiguous')
+  const normalizedEmail = email.toLowerCase()
 
   return database.transaction(async (transaction) => {
     const db = transaction.legacy.database
     const options = { transaction: transaction.legacy.transaction }
+    // SQL LOWER varies by dialect and can miss Unicode matches or collisions, so scan
+    // parent emails and apply the same JavaScript normalization to every candidate.
     const parents = (await db.user.findAll({
       ...options,
-      where: { mail: email, type: 'parent' },
+      where: { type: 'parent' },
       attributes: ['familyId', 'mail', 'type'],
-    })).filter((parent) => parent.mail === email && parent.type === 'parent')
+      raw: true,
+    })).filter((parent) => typeof parent.mail === 'string' && parent.mail.toLowerCase() === normalizedEmail && parent.type === 'parent')
 
     if (parents.length !== 1) throw new Error('Parent account not found or ambiguous')
     const familyId = parents[0].familyId
