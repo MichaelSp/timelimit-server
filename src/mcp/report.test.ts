@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { SimpleDatabase, SimpleDatabaseTransaction } from '../database/simple'
-import { reportUsage } from './report'
+import { listUsageNames, reportUsage } from './report'
 
 type Row = Record<string, string | number>
 
@@ -34,7 +34,8 @@ function fixture () {
   } as unknown as SimpleDatabase
   const report = (args = { user: 'Alex', category: 'Games', day: 'today' as 'today' | 'yesterday' }, email = 'parent@example.com') =>
     reportUsage(database, email, args)
-  return { users, categories, usage, report }
+  const list = (user?: string, email = 'parent@example.com') => listUsageNames(database, email, user)
+  return { users, categories, usage, report, list }
 }
 
 test('reports the full-day counter in the selected user timezone, without counting overlapping slots or another family', async (t) => {
@@ -103,17 +104,40 @@ test('does not authorize child accounts or count them as parent matches', async 
 
 test('rejects missing and ambiguous users and categories within the authorized family', async () => {
   const f = fixture()
-  await assert.rejects(f.report({ user: 'alex', category: 'Games', day: 'today' }), /User not found or ambiguous/)
-  await assert.rejects(f.report({ user: 'Alex', category: 'games', day: 'today' }), /Category not found or ambiguous/)
+  assert.deepEqual(await f.report({ user: 'alex', category: 'games', day: 'today' }), await f.report())
   f.users.push({ familyId: 'family-b', userId: 'other', name: 'Other', timeZone: 'UTC' })
-  await assert.rejects(f.report({ user: 'Other', category: 'Games', day: 'today' }), /User not found or ambiguous/)
+  await assert.rejects(f.report({ user: 'Other', category: 'Games', day: 'today' }), /User not found/)
   f.categories.push({ familyId: 'family-b', childId: 'child', categoryId: 'other', title: 'Private' })
-  await assert.rejects(f.report({ user: 'Alex', category: 'Private', day: 'today' }), /Category not found or ambiguous/)
-  f.users.push({ familyId: 'family-a', userId: 'child2', name: 'Alex', timeZone: 'UTC' })
-  await assert.rejects(f.report(), /User not found or ambiguous/)
+  await assert.rejects(f.report({ user: 'Alex', category: 'Private', day: 'today' }), /Category not found/)
+  f.users.push({ familyId: 'family-a', userId: 'child2', name: 'aLEX', timeZone: 'UTC' })
+  await assert.rejects(f.report(), /User name is ambiguous/)
+  await assert.rejects(f.list('Alex'), /User name is ambiguous/)
   f.users.pop()
-  f.categories.push({ familyId: 'family-a', childId: 'child', categoryId: 'other', title: 'Games' })
-  await assert.rejects(f.report(), /Category not found or ambiguous/)
+  f.categories.push({ familyId: 'family-a', childId: 'child', categoryId: 'other', title: 'gAMES' })
+  await assert.rejects(f.report(), /Category name is ambiguous/)
+})
+
+test('discovers only authorized family names and handles empty categories', async () => {
+  const f = fixture()
+  f.users.push({ familyId: 'family-b', userId: 'secret', name: 'Secret', timeZone: 'UTC' })
+  f.categories.push({ familyId: 'family-b', childId: 'child', categoryId: 'private', title: 'Private' })
+  assert.deepEqual(await f.list(), { users: ['Parent', 'Alex'] })
+  assert.deepEqual(await f.list('aLEX'), { user: 'Alex', categories: ['Games'] })
+  assert.deepEqual(await f.list('parent'), { user: 'Parent', categories: [] })
+  await assert.rejects(f.list('Secret'), /User not found/)
+  await assert.rejects(f.list(undefined, 'unknown@example.com'), /Parent account/)
+  f.users.push({ familyId: 'family-b', userId: 'parent', type: 'parent', mail: 'PARENT@example.com' })
+  await assert.rejects(f.list(), /Parent account/)
+})
+
+test('matches Unicode case variants and rejects name collisions even with an exact match', async () => {
+  const f = fixture()
+  f.users[1].name = 'Kim'
+  f.categories[0].title = 'Kids'
+  const args = { user: 'kim', category: 'kids', day: 'today' as const }
+  assert.deepEqual(await f.report(args), await f.report({ ...args, user: 'Kim', category: 'Kids' }))
+  f.categories.push({ familyId: 'family-a', childId: 'child', categoryId: 'other', title: 'kids' })
+  await assert.rejects(f.report(args), /Category name is ambiguous/)
 })
 
 test('rejects an invalid stored timezone instead of silently using the server timezone', async () => {

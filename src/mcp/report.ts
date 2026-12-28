@@ -1,5 +1,7 @@
-import { SimpleDatabase } from '../database/simple'
+import { SimpleDatabase, SimpleDatabaseTransaction } from '../database/simple'
 import { MinuteOfDay } from '../util/minuteofday'
+
+export class UsageLookupError extends Error {}
 
 /** Report the full-day category counter for a user in the authenticated parent's family. */
 export async function reportUsage (
@@ -7,38 +9,19 @@ export async function reportUsage (
   email: string,
   args: { user: string; category: string; day: 'today' | 'yesterday' },
 ): Promise<unknown> {
-  if (typeof email !== 'string' || !email) throw new Error('Parent account not found or ambiguous')
-  const normalizedEmail = email.toLowerCase()
-
   return database.transaction(async (transaction) => {
     const db = transaction.legacy.database
     const options = { transaction: transaction.legacy.transaction }
-    // SQL LOWER varies by dialect and can miss Unicode matches or collisions, so scan
-    // parent emails and apply the same JavaScript normalization to every candidate.
-    const parents = (await db.user.findAll({
-      ...options,
-      where: { type: 'parent' },
-      attributes: ['familyId', 'mail', 'type'],
-      raw: true,
-    })).filter((parent) => typeof parent.mail === 'string' && parent.mail.toLowerCase() === normalizedEmail && parent.type === 'parent')
-
-    if (parents.length !== 1) throw new Error('Parent account not found or ambiguous')
-    const familyId = parents[0].familyId
-
-    const users = (await db.user.findAll({
-      ...options,
-      where: { familyId, name: args.user },
-      attributes: ['familyId', 'userId', 'name', 'timeZone'],
-    })).filter((user) => user.familyId === familyId && user.name === args.user)
-    if (users.length !== 1) throw new Error('User not found or ambiguous')
-    const user = users[0]
+    const familyId = await authorizedFamily(db, options, email)
+    const user = await findUser(db, options, familyId, args.user)
 
     const categories = (await db.category.findAll({
       ...options,
-      where: { familyId, childId: user.userId, title: args.category },
+      where: { familyId, childId: user.userId },
       attributes: ['familyId', 'childId', 'categoryId', 'title'],
-    })).filter((category) => category.familyId === familyId && category.childId === user.userId && category.title === args.category)
-    if (categories.length !== 1) throw new Error('Category not found or ambiguous')
+    })).filter((category) => category.familyId === familyId && category.childId === user.userId && category.title.toLowerCase() === args.category.toLowerCase())
+    if (categories.length === 0) throw new UsageLookupError('Category not found for this user. Use list_usage_names to discover categories.')
+    if (categories.length > 1) throw new UsageLookupError('Category name is ambiguous for this user.')
     const category = categories[0]
 
     let parts: Intl.DateTimeFormatPart[]
@@ -75,5 +58,51 @@ export async function reportUsage (
       timezone: user.timeZone,
       usedTimeMilliseconds: usedTime?.usedTime ?? 0,
     }
+  })
+}
+
+type LegacyDatabase = SimpleDatabaseTransaction['legacy']['database']
+type QueryOptions = { transaction: SimpleDatabaseTransaction['legacy']['transaction'] }
+
+async function authorizedFamily (db: LegacyDatabase, options: QueryOptions, email: string) {
+  if (typeof email !== 'string' || !email) throw new UsageLookupError('Parent account not found or ambiguous.')
+  const parents = (await db.user.findAll({
+    ...options,
+    where: { type: 'parent' },
+    attributes: ['familyId', 'mail', 'type'],
+    raw: true,
+  })).filter((parent) => typeof parent.mail === 'string' && parent.mail.toLowerCase() === email.toLowerCase() && parent.type === 'parent')
+  if (parents.length !== 1) throw new UsageLookupError('Parent account not found or ambiguous.')
+  return parents[0].familyId
+}
+
+async function findUser (db: LegacyDatabase, options: QueryOptions, familyId: string, name: string) {
+  const users = (await db.user.findAll({
+    ...options,
+    where: { familyId },
+    attributes: ['familyId', 'userId', 'name', 'timeZone'],
+  })).filter((user) => user.familyId === familyId && user.name.toLowerCase() === name.toLowerCase())
+  if (users.length === 0) throw new UsageLookupError('User not found in your family. Use list_usage_names to discover users.')
+  if (users.length > 1) throw new UsageLookupError('User name is ambiguous in your family.')
+  return users[0]
+}
+
+/** Discover only names belonging to the authenticated parent's family. */
+export async function listUsageNames (database: SimpleDatabase, email: string, userName?: string) {
+  return database.transaction(async (transaction) => {
+    const db = transaction.legacy.database
+    const options = { transaction: transaction.legacy.transaction }
+    const familyId = await authorizedFamily(db, options, email)
+    if (userName !== undefined) {
+      const user = await findUser(db, options, familyId, userName)
+      const categories = await db.category.findAll({
+        ...options,
+        where: { familyId, childId: user.userId },
+        attributes: ['familyId', 'childId', 'title'],
+      })
+      return { user: user.name, categories: categories.filter(category => category.familyId === familyId && category.childId === user.userId).map(category => category.title) }
+    }
+    const users = await db.user.findAll({ ...options, where: { familyId }, attributes: ['familyId', 'name'] })
+    return { users: users.filter(user => user.familyId === familyId).map(user => user.name) }
   })
 }
