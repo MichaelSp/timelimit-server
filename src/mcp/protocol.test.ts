@@ -12,7 +12,7 @@ type Row = Record<string, string | number>
 
 function usageDatabase (dayOfEpoch: number) {
   const users: Row[] = [
-    { familyId: 'family-a', userId: 'parent', type: 'parent', mail: 'parent@example.com' },
+    { familyId: 'family-a', userId: 'parent', name: 'Parent', type: 'parent', mail: 'parent@example.com', timeZone: 'UTC' },
     { familyId: 'family-a', userId: 'child', name: 'child', timeZone: 'UTC' },
     { familyId: 'family-b', userId: 'child', name: 'child', timeZone: 'UTC' },
   ]
@@ -151,7 +151,7 @@ test('OIDC access tokens and stateless MCP requests', async () => {
     await assert.rejects(createTokenVerifier(config)(token))
     discoveredIssuer = issuer
 
-    const dayOfEpoch = Math.floor(Date.now() / 86400000)
+    const dayOfEpoch = Math.floor(Date.UTC(2024, 1, 29) / 86400000)
     const fixture = usageDatabase(dayOfEpoch)
     const app = express()
     app.use(createMcpRouter(fixture.database))
@@ -184,32 +184,43 @@ test('OIDC access tokens and stateless MCP requests', async () => {
       assert.equal(initBody.result.serverInfo.name, 'timelimit')
       const tools = await call('tools/list', {})
       const toolsBody = await tools.json() as { result: { tools: { name: string }[] } }
-      assert.deepEqual(toolsBody.result.tools.map(tool => tool.name), ['usage'])
-      const usage = await call('tools/call', { name: 'usage', arguments: { user: 'child', category: 'games', day: 'today' } })
+      assert.deepEqual(toolsBody.result.tools.map(tool => tool.name), ['usage', 'list_usage_names'])
+      const users = await call('tools/call', { name: 'list_usage_names', arguments: {} })
+      const usersBody = await users.json() as { result: { content: { text: string }[] } }
+      assert.deepEqual(JSON.parse(usersBody.result.content[0].text), { users: ['Parent', 'child'] })
+      const categories = await call('tools/call', { name: 'list_usage_names', arguments: { user: 'CHILD' } })
+      const categoriesBody = await categories.json() as { result: { content: { text: string }[] } }
+      assert.deepEqual(JSON.parse(categoriesBody.result.content[0].text), { user: 'child', categories: ['games'] })
+      const usage = await call('tools/call', { name: 'usage', arguments: { user: 'CHILD', category: 'GAMES', day: '29.02.2024' } })
       const usageBody = await usage.json() as { result: { isError?: boolean; content: { type: string; text: string }[] } }
       assert.equal(usage.status, 200)
       assert.notEqual(usageBody.result.isError, true)
       assert.equal(usageBody.result.content[0].type, 'text')
       assert.deepEqual(JSON.parse(usageBody.result.content[0].text), {
-        user: 'child', category: 'games', day: 'today',
+        user: 'child', category: 'games', day: '29.02.2024',
         date: new Date(dayOfEpoch * 86400000).toISOString().slice(0, 10),
         timezone: 'UTC', usedTimeMilliseconds: 3600000,
       })
-      const missingUser = await call('tools/call', { name: 'usage', arguments: { user: 'Child', category: 'games', day: 'today' } })
+      for (const day of ['today', 'tomorrow', '29.02.2023', '31.04.2024', '2024-02-29', '1.01.2024']) {
+        const response = await call('tools/call', { name: 'usage', arguments: { user: 'child', category: 'games', day } })
+        const body = await response.json() as { result: { isError: boolean } }
+        assert.equal(body.result.isError, true, day)
+      }
+      const missingUser = await call('tools/call', { name: 'usage', arguments: { user: 'unknown', category: 'games', day: '29.02.2024' } })
       const missingUserBody = await missingUser.json() as { result: { isError: boolean; content: { text: string }[] } }
       assert.equal(missingUser.status, 200)
       assert.equal(missingUserBody.result.isError, true)
-      assert.equal(missingUserBody.result.content[0].text, 'Unable to retrieve usage for this user and category.')
+      assert.equal(missingUserBody.result.content[0].text, 'User not found in your family. Use list_usage_names to discover users.')
       fixture.users.push({ familyId: 'family-b', userId: 'parent', type: 'parent', mail: 'PARENT@example.com' })
-      const ambiguous = await call('tools/call', { name: 'usage', arguments: { user: 'child', category: 'games', day: 'today' } })
+      const ambiguous = await call('tools/call', { name: 'usage', arguments: { user: 'child', category: 'games', day: '29.02.2024' } })
       const ambiguousBody = await ambiguous.json() as { result: { isError: boolean; content: { text: string }[] } }
       assert.equal(ambiguous.status, 200)
       assert.equal(ambiguousBody.result.isError, true)
-      assert.equal(ambiguousBody.result.content[0].text, 'Unable to retrieve usage for this user and category.')
+      assert.equal(ambiguousBody.result.content[0].text, 'Parent account not found or ambiguous.')
       const get = await originalFetch(`${base}/mcp`, { headers: { authorization: `Bearer ${fallbackToken}` } })
       assert.equal(get.status, 405)
       assert.equal(new Headers(lastUserinfoInit?.headers).get('authorization'), `Bearer ${fallbackToken}`)
-      for (let i = 0; i < 52; i++) {
+      for (let i = 0; i < 44; i++) {
         const response = await originalFetch(`${base}/mcp`, { method: 'POST' })
         assert.equal(response.status, 401)
       }
