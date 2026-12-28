@@ -3,12 +3,29 @@ import { MinuteOfDay } from '../util/minuteofday'
 
 export class UsageLookupError extends Error {}
 
+/** Parse a Gregorian calendar date without interpreting it in the server's time zone. */
+export function parseUsageDay (value: string): { dayOfEpoch: number; date: string } | null {
+  const match = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value)
+  if (!match || match[0].length !== value.length) return null
+  const day = Number(match[1])
+  const month = Number(match[2])
+  const year = Number(match[3])
+  if (year === 0 || month < 1 || month > 12 || day < 1) return null
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return { dayOfEpoch: Math.floor(date.getTime() / 86400000), date: date.toISOString().slice(0, 10) }
+}
+
 /** Report the full-day category counter for a user in the authenticated parent's family. */
 export async function reportUsage (
   database: SimpleDatabase,
   email: string,
-  args: { user: string; category: string; day: 'today' | 'yesterday' },
+  args: { user: string; category: string; day: string },
 ): Promise<unknown> {
+  const parsedDay = parseUsageDay(args.day)
+  if (!parsedDay) throw new UsageLookupError('Day must be a valid calendar date in DD.MM.YYYY format.')
+  const { dayOfEpoch, date } = parsedDay
   return database.transaction(async (transaction) => {
     const db = transaction.legacy.database
     const options = { transaction: transaction.legacy.transaction }
@@ -24,21 +41,12 @@ export async function reportUsage (
     if (categories.length > 1) throw new UsageLookupError('Category name is ambiguous for this user.')
     const category = categories[0]
 
-    let parts: Intl.DateTimeFormatPart[]
     try {
-      parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: user.timeZone,
-        year: 'numeric', month: '2-digit', day: '2-digit',
-      }).formatToParts(new Date(Date.now()))
+      new Intl.DateTimeFormat('en-US', { timeZone: user.timeZone })
     } catch (error) {
       if (!(error instanceof RangeError)) throw error
       throw new Error('User has an invalid time zone', { cause: error })
     }
-    const year = Number(parts.find((part) => part.type === 'year')!.value)
-    const month = Number(parts.find((part) => part.type === 'month')!.value)
-    const day = Number(parts.find((part) => part.type === 'day')!.value)
-    const dayOfEpoch = Math.floor(Date.UTC(year, month - 1, day) / 86400000) - (args.day === 'yesterday' ? 1 : 0)
-    const date = new Date(dayOfEpoch * 86400000).toISOString().slice(0, 10)
 
     // Additional counting slots overlap the all-day record and must not be added to it.
     const usedTime = await db.usedTime.findOne({

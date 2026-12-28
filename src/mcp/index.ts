@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible'
 import { SimpleDatabase } from '../database/simple'
 import { createTokenVerifier, readMcpConfig, validateOrigin } from './auth'
-import { listUsageNames, reportUsage, UsageLookupError } from './report'
+import { listUsageNames, parseUsageDay, reportUsage, UsageLookupError } from './report'
 
 const requestsPerIpPerMinute = new RateLimiterMemory({
   keyPrefix: 'timelimit:mcp:request:ip',
@@ -88,11 +88,11 @@ export function createMcpRouter(database: SimpleDatabase) {
   }, express.json({ limit: '1mb' }), async (req, res) => {
     const server = new McpServer({ name: 'timelimit', version: '1.0.0' })
     server.registerTool('usage', {
-      description: 'Read recorded usage for a user and category today or yesterday in the user’s configured time zone. Names are case-insensitive; use list_usage_names to discover them. This does not report remaining allowance.',
+      description: 'Read recorded usage for a user and category on a calendar date in the user’s configured time zone. Calculate the date on the client. Names are case-insensitive; use list_usage_names to discover them. This does not report remaining allowance.',
       inputSchema: {
         user: z.string().min(1).describe('User name'),
         category: z.string().min(1).describe('Category name'),
-        day: z.enum(['today', 'yesterday']),
+        day: z.string().regex(/^\d{2}\.\d{2}\.\d{4}$/).refine(value => parseUsageDay(value) !== null, 'Day must be a valid calendar date in DD.MM.YYYY format.').describe('Calendar date in DD.MM.YYYY format'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, async args => {
