@@ -16,7 +16,7 @@ function fixture () {
     { familyId: 'family-b', childId: 'child', categoryId: 'games', title: 'Games' },
   ]
   const usage: Row[] = []
-  // Simulate a case-insensitive database collation; authorization still requires an exact match.
+  // Simulate a case-insensitive collation so post-query checks are exercised too.
   const matches = (row: Row, where: Row) => Object.entries(where).every(([key, value]) =>
     typeof value === 'string' && typeof row[key] === 'string'
       ? row[key].toString().toLowerCase() === value.toLowerCase()
@@ -61,14 +61,43 @@ test('yesterday is the previous local calendar date across a DST transition and 
   })
 })
 
-test('requires one exactly matching parent and does not authorize children or other families', async () => {
+test('matches verified parent email case-insensitively without trimming', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2024-03-11T06:30:00Z'))
   const f = fixture()
-  await assert.rejects(f.report(undefined, 'PARENT@example.com'), /Parent account/)
+  assert.deepEqual(await f.report(undefined, 'PARENT@Example.COM'), await f.report())
+  f.users[0].mail = 'PaReNt@Example.COM'
+  assert.deepEqual(await f.report(), await f.report(undefined, 'PARENT@EXAMPLE.COM'))
+  await assert.rejects(f.report(undefined, ' parent@example.com'), /Parent account/)
+  await assert.rejects(f.report(undefined, 'parent@example.com '), /Parent account/)
   await assert.rejects(f.report(undefined, ''), /Parent account/)
-  f.users.push({ familyId: 'family-b', userId: 'parent', type: 'parent', mail: 'parent@example.com' })
+  await assert.rejects(f.report(undefined, null as unknown as string), /Parent account/)
+})
+
+test('matches Unicode case variants and rejects Unicode collisions across families', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2024-03-11T06:30:00Z'))
+  const f = fixture()
+  f.users[0].mail = 'K@example.com'
+  assert.deepEqual(await f.report(undefined, 'k@example.com'), await f.report(undefined, 'K@example.com'))
+  f.users.push({ familyId: 'family-b', userId: 'parent', type: 'parent', mail: 'k@example.com' })
+  await assert.rejects(f.report(undefined, 'k@example.com'), /Parent account/)
+  await assert.rejects(f.report(undefined, 'K@example.com'), /Parent account/)
+})
+
+test('rejects case-insensitive parent ambiguity across families even with an exact match', async () => {
+  const f = fixture()
+  f.users.push({ familyId: 'family-b', userId: 'parent', type: 'parent', mail: 'PARENT@example.com' })
   await assert.rejects(f.report(), /Parent account/)
-  f.users.pop()
+  await assert.rejects(f.report(undefined, 'PARENT@example.com'), /Parent account/)
+})
+
+test('does not authorize child accounts or count them as parent matches', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2024-03-11T06:30:00Z'))
+  const f = fixture()
+  f.users[1].mail = 'PARENT@example.com'
+  assert.deepEqual(await f.report(undefined, 'PARENT@example.com'), await f.report())
   f.users[0].type = 'child'
+  await assert.rejects(f.report(), /Parent account/)
+  f.users[0].type = 'PARENT'
   await assert.rejects(f.report(), /Parent account/)
 })
 
