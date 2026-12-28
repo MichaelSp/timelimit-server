@@ -33,7 +33,19 @@ jobs:
             const releases = await github.paginate(github.rest.repos.listReleases, {
               ...context.repo, per_page: 100
             });
-            const drafts = releases.filter(r => r.draft && /^docker-v\d+\.\d+\.\d+$/.test(r.tag_name));
+            const stable = /^docker-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+            const draftTag = release => {
+              if (stable.test(release.tag_name)) return release.tag_name;
+              if (!/^untagged-.+$/.test(release.tag_name)) return null;
+              const match = /^Docker Image (docker-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(release.name || '');
+              if (!match) return null;
+              const markers = (release.body || '').match(/<!-- timelimit-image-digest:[\s\S]*? -->/g) || [];
+              if (markers.length !== 1 || !/^<!-- timelimit-image-digest:sha256:[0-9a-f]{64} -->$/.test(markers[0])) {
+                throw new Error('Legacy Docker draft has an invalid digest marker; recover it manually.');
+              }
+              return match[1];
+            };
+            const drafts = releases.filter(r => r.draft && !r.prerelease && draftTag(r));
             if (drafts.length > 1) {
               throw new Error('Multiple Docker drafts found; resolve duplicates before publishing.');
             }
@@ -45,14 +57,15 @@ jobs:
             if (!/^[0-9a-f]{40}$/.test(draft.target_commitish)) {
               throw new Error('Draft must target an exact built commit SHA.');
             }
-            const digests = [...(draft.body || '').matchAll(/<!-- timelimit-image-digest:(sha256:[0-9a-f]{64}) -->/g)];
-            if (digests.length !== 1) {
+            const markers = (draft.body || '').match(/<!-- timelimit-image-digest:[\s\S]*? -->/g) || [];
+            const digest = markers.length === 1 && /^<!-- timelimit-image-digest:(sha256:[0-9a-f]{64}) -->$/.exec(markers[0]);
+            if (!digest) {
               throw new Error('Draft must contain exactly one valid image digest marker.');
             }
             core.setOutput('id', draft.id);
-            core.setOutput('tag', draft.tag_name);
+            core.setOutput('tag', draftTag(draft));
             core.setOutput('sha', draft.target_commitish);
-            core.setOutput('digest', digests[0][1]);
+            core.setOutput('digest', digest[1]);
 
       - name: Log in to Container Registry
         if: steps.draft.outputs.tag != ''
@@ -81,6 +94,34 @@ jobs:
         with:
           ref: ${{ steps.draft.outputs.sha }}
           fetch-depth: 0
+
+      - name: Verify existing Docker tag
+        if: steps.draft.outputs.tag != ''
+        id: verify_tag
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_TAG: ${{ steps.draft.outputs.tag }}
+          RELEASE_SHA: ${{ steps.draft.outputs.sha }}
+        with:
+          script: |
+            const { RELEASE_TAG, RELEASE_SHA } = process.env;
+            let object;
+            try {
+              ({ data: { object } } = await github.rest.git.getRef({
+                ...context.repo, ref: `tags/${RELEASE_TAG}`
+              }));
+            } catch (error) {
+              if (error.status === 404) return;
+              throw error;
+            }
+            for (let depth = 0; object.type === 'tag' && depth < 10; depth++) {
+              ({ data: { object } } = await github.rest.git.getTag({
+                ...context.repo, tag_sha: object.sha
+              }));
+            }
+            if (object.type !== 'commit' || object.sha !== RELEASE_SHA) {
+              throw new Error('Existing Docker tag does not point to the release commit.');
+            }
 
       - name: Find latest reachable chart tag
         if: steps.draft.outputs.tag != ''
@@ -140,6 +181,7 @@ jobs:
         with:
           script: |
             const tag = `timelimit-${process.env.CHART_VERSION}`;
+            core.setOutput('version', process.env.CHART_VERSION);
             const releases = await github.paginate(github.rest.repos.listReleases, {
               ...context.repo, per_page: 100
             });
@@ -179,19 +221,42 @@ jobs:
 
       - name: Freeze Docker draft version
         if: steps.draft.outputs.tag != ''
+        id: freeze_draft
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DRAFT_ID: ${{ steps.draft.outputs.id }}
+          RELEASE_TAG: ${{ steps.draft.outputs.tag }}
+          RELEASE_SHA: ${{ steps.draft.outputs.sha }}
+          RELEASE_DIGEST: ${{ steps.draft.outputs.digest }}
         with:
           script: |
-            const release_id = Number(process.env.DRAFT_ID);
+            const { DRAFT_ID, RELEASE_TAG, RELEASE_SHA, RELEASE_DIGEST } = process.env;
+            if (!/^[1-9]\d*$/.test(DRAFT_ID) ||
+                !/^docker-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(RELEASE_TAG) ||
+                !/^[0-9a-f]{40}$/.test(RELEASE_SHA) ||
+                !/^sha256:[0-9a-f]{64}$/.test(RELEASE_DIGEST)) {
+              throw new Error('Invalid Docker draft identity.');
+            }
+            const release_id = Number(DRAFT_ID);
             const { data: draft } = await github.rest.repos.getRelease({ ...context.repo, release_id });
+            const legacy = /^untagged-.+$/.test(draft.tag_name) &&
+              draft.name === `Docker Image ${RELEASE_TAG}`;
+            if (!draft.draft || draft.prerelease || String(draft.id) !== DRAFT_ID || draft.target_commitish !== RELEASE_SHA ||
+                (draft.tag_name !== RELEASE_TAG && !legacy)) {
+              throw new Error('Docker draft changed before freezing.');
+            }
             const marker = '<!-- timelimit-release-version-frozen -->';
             const body = draft.body || '';
-            if (!body.includes(marker)) {
+            const digests = body.match(/<!-- timelimit-image-digest:[\s\S]*? -->/g) || [];
+            if (digests.length !== 1 || digests[0] !== `<!-- timelimit-image-digest:${RELEASE_DIGEST} -->`) {
+              throw new Error('Docker draft digest changed before freezing.');
+            }
+            if (!body.includes(marker) || legacy) {
               await github.rest.repos.updateRelease({
                 ...context.repo, release_id,
-                body: `${body}${body ? '\n\n' : ''}${marker}`
+                tag_name: RELEASE_TAG,
+                target_commitish: RELEASE_SHA,
+                body: body.includes(marker) ? body : `${body}${body ? '\n\n' : ''}${marker}`
               });
             }
 
@@ -202,6 +267,7 @@ jobs:
           CHART_RELEASE_ID: ${{ steps.chart_asset.outputs.id }}
           CHART_ASSET_ID: ${{ steps.chart_asset.outputs.asset_id }}
           CHART_ASSET: ${{ steps.chart_asset.outputs.asset_name }}
+          CHART_VERSION: ${{ steps.chart_asset.outputs.version }}
           RELEASE_SHA: ${{ steps.draft.outputs.sha }}
         with:
           script: |
@@ -216,6 +282,7 @@ jobs:
             }
             await github.rest.repos.updateRelease({
               ...context.repo, release_id, draft: false,
+              tag_name: `timelimit-${process.env.CHART_VERSION}`,
               target_commitish: process.env.RELEASE_SHA, make_latest: 'false'
             });
 
@@ -240,12 +307,62 @@ jobs:
       # Publish last so a failed chart publication leaves the draft available for retry.
       - name: Publish draft release
         if: steps.draft.outputs.tag != ''
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        id: publish_draft
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DRAFT_ID: ${{ steps.draft.outputs.id }}
+          RELEASE_TAG: ${{ steps.draft.outputs.tag }}
+          RELEASE_SHA: ${{ steps.draft.outputs.sha }}
+          RELEASE_DIGEST: ${{ steps.draft.outputs.digest }}
         with:
-          tag_name: ${{ steps.draft.outputs.tag }}
-          target_commitish: ${{ steps.draft.outputs.sha }}
-          draft: false
-          make_latest: true
+          script: |
+            const { DRAFT_ID, RELEASE_TAG, RELEASE_SHA, RELEASE_DIGEST } = process.env;
+            if (!/^[1-9]\d*$/.test(DRAFT_ID) ||
+                !/^docker-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(RELEASE_TAG) ||
+                !/^[0-9a-f]{40}$/.test(RELEASE_SHA) ||
+                !/^sha256:[0-9a-f]{64}$/.test(RELEASE_DIGEST)) {
+              throw new Error('Invalid Docker draft identity.');
+            }
+            const release_id = Number(DRAFT_ID);
+            const { data: draft } = await github.rest.repos.getRelease({ ...context.repo, release_id });
+            const body = draft.body || '';
+            const digests = body.match(/<!-- timelimit-image-digest:[\s\S]*? -->/g) || [];
+            if (!draft.draft || draft.prerelease || String(draft.id) !== DRAFT_ID ||
+                draft.tag_name !== RELEASE_TAG || draft.target_commitish !== RELEASE_SHA ||
+                digests.length !== 1 || digests[0] !== `<!-- timelimit-image-digest:${RELEASE_DIGEST} -->` ||
+                !body.includes('<!-- timelimit-release-version-frozen -->')) {
+              throw new Error('Docker draft changed before publication.');
+            }
+            const verifyTag = async allowMissing => {
+              let object;
+              try {
+                ({ data: { object } } = await github.rest.git.getRef({
+                  ...context.repo, ref: `tags/${RELEASE_TAG}`
+                }));
+              } catch (error) {
+                if (allowMissing && error.status === 404) return;
+                throw error;
+              }
+              for (let depth = 0; object.type === 'tag' && depth < 10; depth++) {
+                ({ data: { object } } = await github.rest.git.getTag({
+                  ...context.repo, tag_sha: object.sha
+                }));
+              }
+              if (object.type !== 'commit' || object.sha !== RELEASE_SHA) {
+                throw new Error('Docker tag does not point to the release commit.');
+              }
+            };
+            await verifyTag(true);
+            const { data: release } = await github.rest.repos.updateRelease({
+              ...context.repo, release_id, tag_name: RELEASE_TAG,
+              target_commitish: RELEASE_SHA, name: draft.name, body,
+              draft: false, make_latest: 'true'
+            });
+            if (release.draft || String(release.id) !== DRAFT_ID ||
+                release.tag_name !== RELEASE_TAG || release.target_commitish !== RELEASE_SHA) {
+              throw new Error('Published release does not match the Docker draft.');
+            }
+            await verifyTag(false);
 
       - name: Build pending master changes
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

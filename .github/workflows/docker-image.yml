@@ -31,6 +31,8 @@ jobs:
       - run: npm run build:ts
       - name: Run MCP tests
         run: node --test build/mcp/*.test.js
+      - name: Run release draft tests
+        run: node --test scripts/release-drafts.test.js
 
   build-pr:
     if: github.event_name == 'pull_request'
@@ -81,7 +83,18 @@ jobs:
               per_page: 100,
             })
             const stable = /^docker-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-            const drafts = releases.filter(release => release.draft && stable.test(release.tag_name))
+            const draftTag = release => {
+              if (stable.test(release.tag_name)) return release.tag_name
+              if (!/^untagged-.+$/.test(release.tag_name)) return null
+              const match = /^Docker Image (docker-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(release.name || '')
+              if (!match) return null
+              const markers = (release.body || '').match(/<!-- timelimit-image-digest:[\s\S]*? -->/g) || []
+              if (markers.length !== 1 || !/^<!-- timelimit-image-digest:sha256:[0-9a-f]{64} -->$/.test(markers[0])) {
+                throw new Error('Legacy Docker draft has an invalid digest marker; recover it manually')
+              }
+              return match[1]
+            }
+            const drafts = releases.filter(release => release.draft && !release.prerelease && draftTag(release))
             const published = releases.filter(release =>
               !release.draft && !release.prerelease && stable.test(release.tag_name))
             core.setOutput('published_tags', published.map(release => release.tag_name).join('\n'))
@@ -94,7 +107,9 @@ jobs:
             if ((draft.body || '').includes('<!-- timelimit-release-version-frozen -->')) {
               throw new Error('Docker draft is frozen for chart publication')
             }
+            core.setOutput('id', draft.id)
             core.setOutput('sha', draft.target_commitish)
+            core.setOutput('tag', draftTag(draft))
       - name: Skip stale release builds
         id: freshness
         env:
@@ -226,7 +241,7 @@ jobs:
             echo 'Invalid image digest' >&2
             exit 1
           fi
-      - name: Create or update draft release
+      - name: Generate draft release notes
         if: steps.freshness.outputs.build == 'true'
         id: release
         uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
@@ -236,31 +251,76 @@ jobs:
           from: ${{ format('{0}{1}', steps.baseline.outputs.prefix, steps.baseline.outputs.tag) }}
           commitish: ${{ github.sha }}
           publish: false
+          dry-run: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Record built image digest
+      - name: Store generated release body
         if: steps.freshness.outputs.build == 'true'
+        run: |
+          cat > "$RUNNER_TEMP/release-body.json" <<'RELEASE_BODY_JSON'
+          ${{ toJSON(steps.release.outputs.body) }}
+          RELEASE_BODY_JSON
+      - name: Save Docker draft
+        if: steps.freshness.outputs.build == 'true'
+        id: save_draft
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          RELEASE_ID: ${{ steps.release.outputs.id }}
+          DRAFT_ID: ${{ steps.draft.outputs.id }}
+          DRAFT_SHA: ${{ steps.draft.outputs.sha }}
+          DRAFT_TAG: ${{ steps.draft.outputs.tag }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           EVENT_SHA: ${{ github.sha }}
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          RELEASE_NAME: ${{ steps.release.outputs.name }}
+          RELEASE_BODY_PATH: ${{ runner.temp }}/release-body.json
         with:
           script: |
-            const { RELEASE_ID, RELEASE_TAG, EVENT_SHA, IMAGE_DIGEST } = process.env
-            if (!/^[1-9]\d*$/.test(RELEASE_ID)) throw new Error('Invalid draft release ID')
-            if (!/^sha256:[0-9a-f]{64}$/.test(IMAGE_DIGEST)) throw new Error('Invalid image digest')
-            const { data: release } = await github.rest.repos.getRelease({
-              ...context.repo,
-              release_id: Number(RELEASE_ID),
-            })
-            if (!release.draft || release.tag_name !== RELEASE_TAG || release.target_commitish !== EVENT_SHA) {
-              throw new Error('Draft release does not match the built image')
+            const { DRAFT_ID, DRAFT_SHA, DRAFT_TAG, RELEASE_TAG, EVENT_SHA, IMAGE_DIGEST, RELEASE_NAME, RELEASE_BODY_PATH } = process.env
+            const RELEASE_BODY = JSON.parse(require('fs').readFileSync(RELEASE_BODY_PATH, 'utf8'))
+            const stable = /^docker-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+            const draftTag = release => {
+              if (stable.test(release.tag_name)) return release.tag_name
+              if (!/^untagged-.+$/.test(release.tag_name)) return null
+              const match = /^Docker Image (docker-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(release.name || '')
+              if (!match) return null
+              const markers = (release.body || '').match(/<!-- timelimit-image-digest:[\s\S]*? -->/g) || []
+              if (markers.length !== 1 || !/^<!-- timelimit-image-digest:sha256:[0-9a-f]{64} -->$/.test(markers[0])) {
+                throw new Error('Legacy Docker draft has an invalid digest marker; recover it manually')
+              }
+              return match[1]
             }
-            const body = (release.body || '').replace(/<!-- timelimit-image-digest:[\s\S]*? -->/g, '').trimEnd()
-            await github.rest.repos.updateRelease({
-              ...context.repo,
-              release_id: Number(RELEASE_ID),
-              body: `${body}\n\n<!-- timelimit-image-digest:${IMAGE_DIGEST} -->`,
+            if (!stable.test(RELEASE_TAG)) throw new Error('Invalid Docker release tag')
+            if (!/^[0-9a-f]{40}$/.test(EVENT_SHA)) throw new Error('Invalid event commit SHA')
+            if (!/^sha256:[0-9a-f]{64}$/.test(IMAGE_DIGEST)) throw new Error('Invalid image digest')
+            if (DRAFT_ID && !/^[1-9]\d*$/.test(DRAFT_ID)) throw new Error('Invalid draft release ID')
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              ...context.repo, per_page: 100,
             })
+            const drafts = releases.filter(release => release.draft && !release.prerelease && draftTag(release))
+            if (drafts.length > 1) throw new Error('Multiple stable Docker release drafts exist')
+            const draft = drafts[0]
+            if (DRAFT_ID ? !draft || String(draft.id) !== DRAFT_ID || draft.target_commitish !== DRAFT_SHA || draftTag(draft) !== DRAFT_TAG : draft || DRAFT_SHA || DRAFT_TAG) {
+              throw new Error('Docker draft changed since preflight')
+            }
+            if (draft && (draft.body || '').includes('<!-- timelimit-release-version-frozen -->')) {
+              throw new Error('Docker draft is frozen for chart publication')
+            }
+            const body = (RELEASE_BODY || '').replace(/<!-- timelimit-image-digest:[\s\S]*? -->/g, '').trimEnd()
+            const params = {
+              ...context.repo,
+              tag_name: RELEASE_TAG,
+              target_commitish: EVENT_SHA,
+              name: RELEASE_NAME,
+              body: `${body}${body ? '\n\n' : ''}<!-- timelimit-image-digest:${IMAGE_DIGEST} -->`,
+              draft: true,
+              prerelease: false,
+            }
+            const { data: saved } = draft
+              ? await github.rest.repos.updateRelease({ ...params, release_id: Number(DRAFT_ID) })
+              : await github.rest.repos.createRelease(params)
+            if (!saved.draft || !/^[1-9]\d*$/.test(String(saved.id)) ||
+                (draft && String(saved.id) !== DRAFT_ID) ||
+                saved.tag_name !== RELEASE_TAG || saved.target_commitish !== EVENT_SHA) {
+              throw new Error('Saved draft release does not match the built image')
+            }
+            core.setOutput('id', saved.id)
