@@ -74,7 +74,7 @@ export const createApi = ({ config, database, mailTransport, websocket, connecte
         return
       }
 
-      const user = auth(req)
+      const user = parse(req.headers.authorization || '')
 
       if (adminToken !== "" && user && user.pass === adminToken) {
         next()

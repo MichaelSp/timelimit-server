@@ -42,7 +42,7 @@ export const applyActionsFromDevice = async ({ config, database, mailTransport, 
   connectedDevicesManager: VisibleConnectedDevicesManager
   eventHandler: EventHandler
   // no transaction here because this is directly called from an API endpoint
-}): Promise<{ shouldDoFullSync: boolean }> => {
+}): Promise<{ shouldDoFullSync: boolean, desktopReceipt?: DesktopReceipt }> => {
   eventHandler.countEvent("applyActionsFromDevice")
 
   if (request.actions.length > 50) {
@@ -181,7 +181,14 @@ export const applyActionsFromDevice = async ({ config, database, mailTransport, 
     }
 
     return {
-      shouldDoFullSync: cache.isSenderDoFullSyncTrue(),
+      shouldDoFullSync,
+      ...(checkpoint ? {
+        desktopReceipt: {
+          id: checkpoint.id,
+          payloadSha256: checkpoint.payloadSha256,
+          acceptedThrough,
+        },
+      } : {}),
     }
   })
 }

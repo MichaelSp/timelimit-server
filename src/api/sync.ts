@@ -130,7 +130,12 @@ export const createSyncRouter = ({ config, database, mailTransport, websocket, c
       if (serverStatus.dh) { eventHandler.countEvent('pullStatusRequest dh') }
       if (serverStatus.u2f) { eventHandler.countEvent('pullStatusRequest u2f') }
 
-      res.json(serverStatus)
+      // Only authenticated pull-status clients receive this optional contract.
+      // Legacy Android clients ignore unknown response fields.
+      res.json({
+        ...serverStatus,
+        desktopSync: { version: 1 },
+      })
     } catch (ex) {
       next(ex)
     }

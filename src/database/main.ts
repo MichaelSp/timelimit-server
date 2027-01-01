@@ -55,6 +55,8 @@ export interface Database {
   childTask: ChildTaskModelStatic
   config: ConfigModelStatic
   device: DeviceModelStatic
+  desktopSyncReceipt: DesktopSyncReceiptModelStatic
+  desktopAssignment: DesktopAssignmentModelStatic
   deviceDhKey: DeviceDhKeyModelStatic
   encryptedAppList: EncryptedAppListModelStatic
   family: FamilyModelStatic
@@ -92,6 +94,8 @@ const createDatabase = (sequelize: Sequelize.Sequelize): Database => ({
   categoryTimeWarning: createCategoryTimeWarningModel(sequelize),
   config: createConfigModel(sequelize),
   device: createDeviceModel(sequelize),
+  desktopSyncReceipt: createDesktopSyncReceiptModel(sequelize),
+  desktopAssignment: createDesktopAssignmentModel(sequelize),
   deviceDhKey: createDeviceDhKey(sequelize),
   encryptedAppList: createEncryptedAppListModel(sequelize),
   family: createFamilyModel(sequelize),

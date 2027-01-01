@@ -18,7 +18,8 @@
 import { QueryInterface, Sequelize, Transaction } from 'sequelize'
 import { attributesVersion4 as ruleAttributes } from '../../timelimitrule.js'
 
-export async function up (queryInterface: QueryInterface, sequelize: Sequelize) {
+export const up: Migration = async ({ context: sequelize }) => {
+  const queryInterface = sequelize.getQueryInterface()
   await sequelize.transaction({
     type: Transaction.TYPES.EXCLUSIVE
   }, async (transaction) => {
@@ -30,7 +31,8 @@ export async function up (queryInterface: QueryInterface, sequelize: Sequelize) 
   })
 }
 
-export async function down (queryInterface: QueryInterface, sequelize: Sequelize) {
+export const down: Migration = async ({ context: sequelize }) => {
+  const queryInterface = sequelize.getQueryInterface()
   await sequelize.transaction({
     type: Transaction.TYPES.EXCLUSIVE
   }, async (transaction) => {

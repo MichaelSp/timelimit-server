@@ -73,6 +73,8 @@ export const parseAppLogicAction = (
     return PingAction.parse(serialized)
   } else if (serialized.type === 'UPDATE_INSTALLED_APPS') {
     return UpdateInstalledAppsAction.parse(serialized)
+  } else if (serialized.type === 'UPDATE_DESKTOP_INVENTORY') {
+    return UpdateDesktopInventoryAction.parse(serialized)
   } else if (serialized.type === "REMOVE_INSTALLED_APPS") {
     return RemoveInstalledAppsAction.parse(serialized)
   } else if (serialized.type === "SEND_KEY_REQUEST") {

@@ -35,8 +35,8 @@ export const createUmzug = (sequelize: Sequelize, logging: boolean) => (
 
         return {
           name,
-          up: async () => migration.up(sequelize),
-          down: async () => migration.down(sequelize)
+          up: async (params) => migration.up(params),
+          down: async (params) => migration.down(params)
         }
       }
     },

@@ -38,6 +38,7 @@ import {
   ReviewChildTaskAction,
   SetCategoryExtraTimeAction,
   SetCategoryForUnassignedAppsAction,
+  SetDesktopAppCategoryAction,
   SetChildPasswordAction,
   SetConsiderRebootManipulationAction,
   SetDeviceDefaultUserAction,
@@ -215,6 +216,8 @@ export const dispatchParentAction = async ({
       return dispatchSetCategoryExtraTime({ action, cache })
     } else if (action instanceof SetCategoryForUnassignedAppsAction) {
       return dispatchSetCategoryForUnassignedApps({ action, cache })
+    } else if (action instanceof SetDesktopAppCategoryAction) {
+      return dispatchSetDesktopAppCategory({ action, cache })
     } else if (action instanceof SetChildPasswordAction) {
       return dispatchSetChildPassword({ action, cache })
     } else if (action instanceof SetConsiderRebootManipulationAction) {

@@ -26,6 +26,8 @@ export async function getDeviceDetailList ({ transaction, familyEntry, devicesDe
   transaction: SimpleDatabaseTransaction
   familyEntry: FamilyEntry
   devicesDetail: ClientDataStatusDevicesExtended
+  includeLegacyCryptoApps: boolean
+  includeDesktopInventory: boolean
 }): Promise<Array<ServerExtendedDeviceData> | null> {
   const serverEncryptedAppsVersions = (await transaction.legacy.database.encryptedAppList.findAll({
     where: {
@@ -41,6 +43,7 @@ export async function getDeviceDetailList ({ transaction, familyEntry, devicesDe
 
   const devicesWithChangedBaseApps: Array<string> = []
   const devicesWithChangedDiffApps: Array<string> = []
+  const devicesWithChangedDesktopInventory: Array<string> = []
 
   serverEncryptedAppsVersions.forEach((item) => {
     if (item.type === types.base) {
@@ -57,11 +60,22 @@ export async function getDeviceDetailList ({ transaction, familyEntry, devicesDe
       ) {
         devicesWithChangedDiffApps.push(item.deviceId)
       }
+    } else if (item.type === types.desktopInventory) {
+      if (
+        !devicesDetail[item.deviceId] ||
+        devicesDetail[item.deviceId].appsI !== item.version
+      ) {
+        devicesWithChangedDesktopInventory.push(item.deviceId)
+      }
     }
   })
 
   const updatedDeviceIds = Array.from(
-    new Set([...devicesWithChangedBaseApps, ...devicesWithChangedDiffApps]),
+    new Set([
+      ...devicesWithChangedBaseApps,
+      ...devicesWithChangedDiffApps,
+      ...devicesWithChangedDesktopInventory,
+    ]),
   )
 
   if (updatedDeviceIds.length === 0) return null
@@ -109,11 +123,13 @@ export async function getDeviceDetailList ({ transaction, familyEntry, devicesDe
   return updatedDeviceIds.map((deviceId) => {
     const appsBase = updatedBaseApps.find((item) => item.deviceId === deviceId)
     const appsDiff = updatedDiffApps.find((item) => item.deviceId === deviceId)
+    const desktopInventory = updatedDesktopInventory.find((item) => item.deviceId === deviceId)
 
     return {
       deviceId,
-      appsBase: appsBase ? wrapServerCryptContainer(appsBase) : undefined,
-      appsDiff: appsDiff ? wrapServerCryptContainer(appsDiff) : undefined,
+      ...(appsBase ? { appsBase: wrapServerCryptContainer(appsBase) } : {}),
+      ...(appsDiff ? { appsDiff: wrapServerCryptContainer(appsDiff) } : {}),
+      ...(desktopInventory ? { desktopInventory: wrapServerCryptContainer(desktopInventory) } : {}),
     }
   })
 }

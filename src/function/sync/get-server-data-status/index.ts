@@ -123,20 +123,33 @@ export const generateServerDataStatus = async ({
     })
   }
 
-  if (doesClientSupportCryptoApps) {
+  if (doesClientSupportCryptoApps || doesClientSupportDesktopSync || doesClientSupportDesktopManagement) {
     result.devices2 = await getDeviceDetailList({
       transaction,
       familyEntry,
-      devicesDetail: clientStatus.devicesDetail || {}
+      devicesDetail: clientStatus.devicesDetail || {},
+      includeLegacyCryptoApps: doesClientSupportCryptoApps,
+      includeDesktopInventory: doesClientSupportDesktopSync || doesClientSupportDesktopManagement,
     }) || undefined
 
+  }
+
+  if (doesClientSupportCryptoApps || doesClientSupportDesktopSync || doesClientSupportDesktopManagement) {
     result.krq = await getKeyRequests({
       transaction,
       familyEntry,
       deviceId,
-      lastSeenRequestIndex: clientStatus.kri || null
+      lastSeenRequestIndex: clientStatus.kri || null,
+      requestTypes: doesClientSupportDesktopSync
+        ? [keyRequestTypes.desktopInventory]
+        : doesClientSupportDesktopManagement
+          ? (doesClientSupportCryptoApps ? keyRequestTypes.legacy : [])
+          : keyRequestTypes.legacy,
+      targetDeviceOnly: doesClientSupportDesktopSync,
     }) || undefined
+  }
 
+  if (doesClientSupportCryptoApps) {
     result.kr = await getKeyResponses({
       transaction,
       familyEntry,

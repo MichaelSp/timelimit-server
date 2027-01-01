@@ -25,6 +25,8 @@ export async function getKeyRequests ({ transaction, familyEntry, lastSeenReques
   familyEntry: FamilyEntry
   lastSeenRequestIndex: number | null
   deviceId: string
+  requestTypes: number[]
+  targetDeviceOnly?: boolean
 }): Promise<Array<ServerKeyRequest> | null> {
   const data = await transaction.legacy.database.keyRequest.findAll({
     where: {
@@ -32,6 +34,10 @@ export async function getKeyRequests ({ transaction, familyEntry, lastSeenReques
       senderDeviceId: {
         [Sequelize.Op.ne]: deviceId,
       },
+      type: {
+        [Sequelize.Op.in]: requestTypes,
+      },
+      ...(targetDeviceOnly ? { deviceId, categoryId: null } : {}),
       ...(lastSeenRequestIndex === null
         ? {}
         : {

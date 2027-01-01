@@ -1,0 +1,17 @@
+name-template: 'Docker Image docker-v$RESOLVED_VERSION'
+tag-template: 'docker-v$RESOLVED_VERSION'
+tag-prefix: docker-v
+filter-by-commitish: false
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE) $CHANGE_AUTHORS'
+template: |
+  ## Changes
+
+  $CHANGES
+
+  ## Docker image
+
+  ```sh
+  docker pull ghcr.io/michaelsp/timelimit-server/timelimit:docker-v$RESOLVED_VERSION
+  ```
+
+  Supported platforms: linux/amd64, linux/arm64.

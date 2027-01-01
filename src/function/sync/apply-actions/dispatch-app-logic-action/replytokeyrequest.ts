@@ -51,6 +51,9 @@ export async function dispatchReplyToKeyRequestAction({
   const request = {
     senderDeviceId: requestUnsafe.senderDeviceId,
     senderSequenceNumber: requestUnsafe.senderSequenceNumber,
+    type: requestUnsafe.type,
+    deviceId: requestUnsafe.deviceId,
+    categoryId: requestUnsafe.categoryId,
   }
 
   const oldReplyCounter = await cache.transaction.legacy.database.keyResponse.count({
