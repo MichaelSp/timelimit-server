@@ -13,31 +13,42 @@ type Row = Record<string, string | number>
 function usageDatabase (dayOfEpoch: number) {
   const users: Row[] = [
     { familyId: 'family-a', userId: 'parent', name: 'Parent', type: 'parent', mail: 'parent@example.com', timeZone: 'UTC' },
-    { familyId: 'family-a', userId: 'child', name: 'child', timeZone: 'UTC' },
+    { familyId: 'family-a', userId: 'child', name: 'child', timeZone: 'America/Los_Angeles' },
     { familyId: 'family-b', userId: 'child', name: 'child', timeZone: 'UTC' },
   ]
-  const categories: Row[] = [
-    { familyId: 'family-a', childId: 'child', categoryId: 'games', title: 'games' },
-    { familyId: 'family-b', childId: 'child', categoryId: 'games', title: 'games' },
-  ]
+  const categories = [
+    { familyId: 'family-a', childId: 'child', categoryId: 'GAME01', title: 'games', parentCategoryId: '', extraTimeDay: -1, extraTimeInMillis: 0 },
+    { familyId: 'family-b', childId: 'child', categoryId: 'GAME01', title: 'games', parentCategoryId: '', extraTimeDay: -1, extraTimeInMillis: 999 },
+  ].map(row => ({ ...row, save: async () => {} }))
   const usage: Row[] = [
-    { familyId: 'family-b', categoryId: 'games', dayOfEpoch, startMinuteOfDay: 0, endMinuteOfDay: 1439, usedTime: 999999 },
-    { familyId: 'family-a', categoryId: 'games', dayOfEpoch, startMinuteOfDay: 600, endMinuteOfDay: 700, usedTime: 123 },
-    { familyId: 'family-a', categoryId: 'games', dayOfEpoch, startMinuteOfDay: 0, endMinuteOfDay: 1439, usedTime: 3600000 },
+    { familyId: 'family-b', categoryId: 'GAME01', dayOfEpoch, startMinuteOfDay: 0, endMinuteOfDay: 1439, usedTime: 999999 },
+    { familyId: 'family-a', categoryId: 'GAME01', dayOfEpoch, startMinuteOfDay: 600, endMinuteOfDay: 700, usedTime: 123 },
+    { familyId: 'family-a', categoryId: 'GAME01', dayOfEpoch, startMinuteOfDay: 0, endMinuteOfDay: 1439, usedTime: 3600000 },
   ]
-  const model = (rows: Row[]) => ({
+  const model = <T extends object>(rows: T[]) => ({
     findAll: async ({ where }: { where: Record<string, unknown> }) =>
-      rows.filter(row => Object.entries(where).every(([key, value]) => row[key] === value)),
+      rows.filter(row => Object.entries(where).every(([key, value]) => (row as Record<string, unknown>)[key] === value)),
     findOne: async ({ where }: { where: Record<string, unknown> }) =>
-      rows.find(row => Object.entries(where).every(([key, value]) => row[key] === value)) || null,
+      rows.find(row => Object.entries(where).every(([key, value]) => (row as Record<string, unknown>)[key] === value)) || null,
   })
+  const afterCommit: Array<() => void> = []
   const transaction = {
-    legacy: { database: { user: model(users), category: model(categories), usedTime: model(usage) }, transaction: {} },
+    legacy: { database: {
+      user: model(users), category: { ...model(categories), update: async () => {} },
+      usedTime: model(usage), timelimitRule: model([]),
+      family: { findOne: async () => ({ hasFullVersion: true }) },
+      device: { findAll: async () => [] },
+    }, transaction: {} },
+    enqueueAfterCommit: (callback: () => void) => afterCommit.push(callback),
   } as unknown as SimpleDatabaseTransaction
   const database = {
-    transaction: async <T>(inner: (t: SimpleDatabaseTransaction) => Promise<T>) => inner(transaction),
+    transaction: async <T>(inner: (t: SimpleDatabaseTransaction) => Promise<T>) => {
+      const result = await inner(transaction)
+      for (const callback of afterCommit.splice(0)) callback()
+      return result
+    },
   } as unknown as SimpleDatabase
-  return { database, users }
+  return { database, users, categories }
 }
 
 test('OIDC access tokens and stateless MCP requests', async () => {
@@ -154,7 +165,7 @@ test('OIDC access tokens and stateless MCP requests', async () => {
     const dayOfEpoch = Math.floor(Date.UTC(2024, 1, 29) / 86400000)
     const fixture = usageDatabase(dayOfEpoch)
     const app = express()
-    app.use(createMcpRouter(fixture.database))
+    app.use(createMcpRouter(fixture.database, { websocket: {}, connectedDevicesManager: {} } as Parameters<typeof createMcpRouter>[1]))
     const server = app.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -183,14 +194,37 @@ test('OIDC access tokens and stateless MCP requests', async () => {
       const initBody = await initialized.json() as { result: { serverInfo: { name: string } } }
       assert.equal(initBody.result.serverInfo.name, 'timelimit')
       const tools = await call('tools/list', {})
-      const toolsBody = await tools.json() as { result: { tools: { name: string }[] } }
-      assert.deepEqual(toolsBody.result.tools.map(tool => tool.name), ['usage', 'list_usage_names'])
+      const toolsBody = await tools.json() as { result: { tools: { name: string; description: string }[] } }
+      assert.deepEqual(toolsBody.result.tools.map(tool => tool.name), ['usage', 'list_usage_names', 'list_rules', 'add_extra_time', 'create_rule', 'delete_rule', 'update_rule'])
+      const extraTimeDescription = toolsBody.result.tools.find(tool => tool.name === 'add_extra_time')!.description
+      assert.match(extraTimeDescription, /5 minutes = 300000 milliseconds/)
+      assert.match(extraTimeDescription, /configured timezone/)
+      assert.match(extraTimeDescription, /ask the user instead of guessing/)
       const users = await call('tools/call', { name: 'list_usage_names', arguments: {} })
       const usersBody = await users.json() as { result: { content: { text: string }[] } }
       assert.deepEqual(JSON.parse(usersBody.result.content[0].text), { users: ['Parent', 'child'] })
       const categories = await call('tools/call', { name: 'list_usage_names', arguments: { user: 'CHILD' } })
       const categoriesBody = await categories.json() as { result: { content: { text: string }[] } }
-      assert.deepEqual(JSON.parse(categoriesBody.result.content[0].text), { user: 'child', categories: ['games'] })
+      assert.deepEqual(JSON.parse(categoriesBody.result.content[0].text), { user: 'child', timezone: 'America/Los_Angeles', categories: ['games'] })
+      const extraTime = await call('tools/call', { name: 'add_extra_time', arguments: { user: 'CHILD', category: 'GAMES', day: '29.02.2024', milliseconds: 300000 } })
+      const extraTimeBody = await extraTime.json() as { result: { isError?: boolean; content: { text: string }[] } }
+      assert.notEqual(extraTimeBody.result.isError, true)
+      assert.deepEqual(JSON.parse(extraTimeBody.result.content[0].text), { user: 'child', category: 'games', day: '29.02.2024', addedMilliseconds: 300000 })
+      assert.equal(fixture.categories[0].extraTimeDay, dayOfEpoch)
+      assert.equal(fixture.categories[0].extraTimeInMillis, 300000)
+      assert.equal(fixture.categories[1].extraTimeInMillis, 999)
+      const rules = await call('tools/call', { name: 'list_rules', arguments: { user: 'child', category: 'games' } })
+      const rulesBody = await rules.json() as { result: { content: { text: string }[] } }
+      assert.deepEqual(JSON.parse(rulesBody.result.content[0].text), { user: 'child', category: 'games', rules: [] })
+      const invalidRule = await call('tools/call', { name: 'create_rule', arguments: { user: 'child', category: 'games', rule: { maximumTimeInMillis: -1 } } })
+      const invalidRuleBody = await invalidRule.json() as { result: { isError: boolean } }
+      assert.equal(invalidRuleBody.result.isError, true)
+      const missingRule = await call('tools/call', { name: 'delete_rule', arguments: { user: 'child', category: 'games', ruleId: 'RULE01' } })
+      const missingRuleBody = await missingRule.json() as { result: { isError: boolean } }
+      assert.equal(missingRuleBody.result.isError, true)
+      const invalidDay = await call('tools/call', { name: 'add_extra_time', arguments: { user: 'child', category: 'games', day: '29.02.2023', milliseconds: 100 } })
+      const invalidDayBody = await invalidDay.json() as { result: { isError: boolean } }
+      assert.equal(invalidDayBody.result.isError, true)
       const usage = await call('tools/call', { name: 'usage', arguments: { user: 'CHILD', category: 'GAMES', day: '29.02.2024' } })
       const usageBody = await usage.json() as { result: { isError?: boolean; content: { type: string; text: string }[] } }
       assert.equal(usage.status, 200)
@@ -199,7 +233,7 @@ test('OIDC access tokens and stateless MCP requests', async () => {
       assert.deepEqual(JSON.parse(usageBody.result.content[0].text), {
         user: 'child', category: 'games', day: '29.02.2024',
         date: new Date(dayOfEpoch * 86400000).toISOString().slice(0, 10),
-        timezone: 'UTC', usedTimeMilliseconds: 3600000,
+        timezone: 'America/Los_Angeles', usedTimeMilliseconds: 3600000,
       })
       for (const day of ['today', 'tomorrow', '29.02.2023', '31.04.2024', '2024-02-29', '1.01.2024']) {
         const response = await call('tools/call', { name: 'usage', arguments: { user: 'child', category: 'games', day } })
@@ -220,7 +254,7 @@ test('OIDC access tokens and stateless MCP requests', async () => {
       const get = await originalFetch(`${base}/mcp`, { headers: { authorization: `Bearer ${fallbackToken}` } })
       assert.equal(get.status, 405)
       assert.equal(new Headers(lastUserinfoInit?.headers).get('authorization'), `Bearer ${fallbackToken}`)
-      for (let i = 0; i < 44; i++) {
+      for (let i = 0; i < 39; i++) {
         const response = await originalFetch(`${base}/mcp`, { method: 'POST' })
         assert.equal(response.status, 401)
       }

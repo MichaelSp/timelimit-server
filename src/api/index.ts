@@ -47,7 +47,7 @@ export const createApi = ({ database, websocket, connectedDevicesManager, eventH
     })
   })
 
-  app.use(createMcpRouter(database))
+  app.use(createMcpRouter(database, { websocket, connectedDevicesManager }))
   app.use("/auth", createAuthRouter(database))
   app.use("/child", createChildRouter({ database, websocket, eventHandler }))
   app.use("/parent", createParentRouter({ database, websocket, eventHandler }))
