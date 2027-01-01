@@ -30,7 +30,7 @@
   },
   "homepage": "https://gitlab.com/timelimit.io/timelimit-server-2018#README",
   "devDependencies": {
-    "@adobe/jsonschema2md": "9.3.1",
+    "@adobe/jsonschema2md": "9.3.2",
     "@eslint/js": "10.0.1",
     "@types/asn1js": "3.0.11",
     "@types/basic-auth": "1.1.8",
@@ -42,9 +42,9 @@
     "@types/node": "26.6.12",
     "@types/nodemailer": "8.0.2",
     "eslint": "10.17.0",
-    "js-yaml": "5.6.1",
+    "js-yaml": "5.6.2",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "typescript-eslint": "8.77.0",
+    "typescript-eslint": "8.79.0",
     "typescript-json-schema": "0.68.0",
     "typescript-native": "npm:typescript@7.1.2"
   },
