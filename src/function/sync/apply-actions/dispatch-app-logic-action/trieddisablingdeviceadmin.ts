@@ -15,11 +15,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { TriedDisablingDeviceAdminAction } from "../../../../action/index.js"
-import { hasDeviceManipulation } from "../../../../database/device.js"
-import { sendManipulationWarnings } from "../../../warningmail/manipulation.js"
-import { Cache } from "../cache.js"
-import { SourceDeviceNotFoundException } from "../exception/illegal-state.js"
+import { TriedDisablingDeviceAdminAction } from '../../../../action/index.js'
+import { hasDeviceManipulation } from '../../../../database/device.js'
+import { sendManipulationWarnings } from '../../../warningmail/manipulation.js'
+import { Cache } from '../cache.js'
+import { SourceDeviceNotFoundException } from '../exception/illegal-state.js'
 
 export async function dispatchTriedDisablingDeviceAdmin({
   deviceId,
@@ -57,6 +57,7 @@ export async function dispatchTriedDisablingDeviceAdmin({
       transaction: cache.transaction,
       deviceName: deviceEntry.name,
       familyId: cache.familyId,
+      mailTransport: cache.mailTransport,
     })
   }
 }

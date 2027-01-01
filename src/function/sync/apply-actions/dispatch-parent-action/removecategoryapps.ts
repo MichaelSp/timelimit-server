@@ -15,10 +15,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import * as Sequelize from "sequelize"
-import { RemoveCategoryAppsAction } from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import { MissingItemException } from "../exception/missing-item.js"
+import * as Sequelize from 'sequelize'
+import { RemoveCategoryAppsAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { MissingItemException } from '../exception/missing-item.js'
 
 export async function dispatchRemoveCategoryApps({
   action,

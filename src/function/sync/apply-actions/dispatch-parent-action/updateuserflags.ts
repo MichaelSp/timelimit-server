@@ -15,10 +15,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { UpdateUserFlagsAction } from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import { IllegalStateException } from "../exception/illegal-state.js"
-import { MissingUserException } from "../exception/missing-item.js"
+import { UpdateUserFlagsAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { IllegalStateException } from '../exception/illegal-state.js'
+import { MissingUserException } from '../exception/missing-item.js'
 
 export async function dispatchUpdateUserFlagsAction({
   action,

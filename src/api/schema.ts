@@ -1,6 +1,6 @@
 /*
  * server component for the TimeLimit App
- * Copyright (C) 2019 - 2023 Jonas Lochmann
+ * Copyright (C) 2019 - 2026 Jonas Lochmann
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as
@@ -15,8 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { ClientDataStatus } from "../object/clientdatastatus.js"
-import { optionalPasswordRegex, optionalSaltRegex } from "../util/password.js"
+import { ClientDataStatus } from '../object/clientdatastatus.js'
+import { optionalPasswordRegex, optionalSaltRegex } from '../util/password.js'
 
 export interface ClientPushChangesRequest {
   deviceAuthToken: string
@@ -132,12 +132,6 @@ export interface CanDoPurchaseRequest {
   deviceAuthToken: string
 }
 
-export interface FinishPurchaseByGooglePlayRequest {
-  deviceAuthToken: string
-  receipt: string
-  signature: string
-}
-
 export interface LinkParentMailAddressRequest {
   mailAuthToken: string
   deviceAuthToken: string
@@ -196,9 +190,5 @@ export interface DeleteAccountPayload {
   mailAuthTokens: Array<string>
 }
 
-export {
-  type SerializedAppLogicAction,
-  type SerializedChildAction,
-  type SerializedParentAction,
-} from "../action/serialization/index.js"
-export { type ServerDataStatus } from "../object/serverdatastatus.js"
+export { SerializedParentAction, SerializedChildAction, SerializedAppLogicAction } from '../action/serialization/index.js'
+export { ServerDataStatus } from '../object/serverdatastatus.js'

@@ -15,21 +15,16 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { SignJWT, jwtVerify } from "jose"
-import { IdentityTokenCreatePayload, IdentityTokenPayload } from "../api/schema.js"
-import { isIdentityTokenPayload } from "../api/validator.js"
-import { config } from "../config.js"
+import { SignJWT, jwtVerify } from 'jose'
+import { SignSecretConfig } from '../config.js'
+import { IdentityTokenPayload, IdentityTokenCreatePayload } from '../api/schema.js'
+import { isIdentityTokenPayload } from '../api/validator.js'
 
-export async function createIdentityToken({
-  purpose,
-  familyId,
-  userId,
-  mail,
-}: IdentityTokenCreatePayload) {
+export async function createIdentityToken(config: SignSecretConfig, { purpose, familyId, userId, mail }: IdentityTokenCreatePayload) {
   const jwt = await new SignJWT({ purpose, familyId, userId, mail })
-    .setExpirationTime("7d")
-    .setProtectedHeader({ alg: "HS512" })
-    .sign(getSignSecret())
+    .setExpirationTime('7d')
+    .setProtectedHeader({ alg: 'HS512' })
+    .sign(getSignSecret(config))
 
   return Buffer.from(jwt, "ascii")
     .toString("base64")
@@ -38,11 +33,11 @@ export async function createIdentityToken({
     .join("\n")
 }
 
-export async function verifyIdentitifyToken(token: string, dryRun: boolean): Promise<IdentityTokenPayload> {
+export async function verifyIdentitifyToken(config: SignSecretConfig, token: string, dryRun: boolean): Promise<IdentityTokenPayload> {
   try {
     const { payload } = await jwtVerify(
-      Buffer.from(token, "base64").toString("ascii"),
-      getSignSecret(),
+      Buffer.from(token, 'base64').toString('ascii'),
+      getSignSecret(config),
       {
         algorithms: ['HS512'],
         clockTolerance: dryRun ? 0 : '4w',
@@ -59,8 +54,8 @@ export async function verifyIdentitifyToken(token: string, dryRun: boolean): Pro
   }
 }
 
-function getSignSecret(): Buffer {
-  if (config.signSecret === "") throw new MissingSignSecretException()
+function getSignSecret(config: SignSecretConfig): Buffer {
+  if (config.signSecret === '') throw new MissingSignSecretException()
 
   return Buffer.from(config.signSecret, "utf8")
 }

@@ -15,15 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import * as Sequelize from "sequelize"
-import {
-  booleanColumn,
-  familyIdColumn,
-  optionalLabelColumn,
-  timestampColumn,
-  versionColumn,
-} from "./columns.js"
-import { SequelizeAttributes } from "./types.js"
+import * as Sequelize from 'sequelize'
+import { booleanColumn, familyIdColumn, optionalLabelColumn, timestampColumn, versionColumn } from './columns.js'
+import { SequelizeAttributes } from './types.js'
 
 export interface FamilyAttributesVersion1 {
   familyId: string

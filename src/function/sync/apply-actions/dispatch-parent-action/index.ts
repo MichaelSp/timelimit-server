@@ -1,6 +1,6 @@
 /*
  * server component for the TimeLimit App
- * Copyright (C) 2019 - 2022 Jonas Lochmann
+ * Copyright (C) 2019 - 2026 Jonas Lochmann
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as
@@ -66,62 +66,62 @@ import {
   UpdateTimelimitRuleAction,
   UpdateUserFlagsAction,
   UpdateUserLimitLoginCategory,
-  UpdateUserLimitLoginPreBlockDuration,
-} from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import { ActionObjectTypeNotHandledException } from "../exception/illegal-state.js"
-import { ActionNotSupportedBySelfLimitationException } from "../exception/self-limit.js"
-import { AuthenticationMethod } from "../types.js"
-import { dispatchAddCategoryApps } from "./addcategoryapps.js"
-import { dispatchAddCategoryNetworkId } from "./addcategorynetworkid.js"
-import { dispatchAddU2f } from "./addu2fkey.js"
-import { dispatchAddUser } from "./adduser.js"
-import { dispatchChangeParentPassword } from "./changeparentpassword.js"
-import { dispatchCreateCategory } from "./createcategory.js"
-import { dispatchCreateTimeLimitRule } from "./createtimelimitrule.js"
-import { dispatchDeleteCategory } from "./deletecategory.js"
-import { dispatchDeleteChildTaskAction } from "./deletechildtaskaction.js"
-import { dispatchDeleteTimeLimitRule } from "./deletetimelimitrule.js"
-import { dispatchIgnoreManipulation } from "./ignoremanipulation.js"
-import { dispatchIncrementCategoryExtraTime } from "./incrementcategoryextratime.js"
-import { dispatchRemoveCategoryApps } from "./removecategoryapps.js"
-import { dispatchRemoveU2f } from "./removeu2fkey.js"
-import { dispatchRemoveUser } from "./removeuser.js"
-import { dispatchRenameChild } from "./renamechild.js"
-import { dispatchReportU2fLogin } from "./reportu2flogin.js"
-import { dispatchResetCategoryNetworkIds } from "./resetcategorynetworkids.js"
-import { dispatchReviewChildTaskAction } from "./reviewchildtaskaction.js"
-import { dispatchSetCategoryExtraTime } from "./setcategoryextratime.js"
-import { dispatchSetCategoryForUnassignedApps } from "./setcategoryforunassignedapps.js"
-import { dispatchSetChildPassword } from "./setchildpassword.js"
-import { dispatchSetConsiderRebootManipulation } from "./setconsiderrebootmanipulation.js"
-import { dispatchSetDeviceDefaultUser } from "./setdevicedefaultuser.js"
-import { dispatchSetDeviceDefaultUserTimeout } from "./setdevicedefaultusertimeout.js"
-import { dispatchSetDeviceUser } from "./setdeviceuser.js"
-import { dispatchSetKeepSignedIn } from "./setkeepsignedin.js"
-import { dispatchSetParentCategory } from "./setparentcategory.js"
-import { dispatchSetRelaxPrimaryDevice } from "./setrelaxprimarydevice.js"
-import { dispatchSetSendDeviceConnected } from "./setsenddeviceconnected.js"
-import { dispatchUserSetDisableLimitsUntil } from "./setuserdisablelmitsuntil.js"
-import { dispatchSetUserTimezone } from "./setusertimezone.js"
-import { dispatchUpdateCategoryBatteryLimit } from "./updatecategorybatterylimit.js"
-import { dispatchUpdateCategoryBlockAllNotifications } from "./updatecategoryblockallnotifications.js"
-import { dispatchUpdateCategoryBlockedTimes } from "./updatecategoryblockedtimes.js"
-import { dispatchUpdateCategoryDisableLimits } from "./updatecategorydisablelimits.js"
-import { dispatchUpdateCategoryFlagsAction } from "./updatecategoryflags.js"
-import { dispatchUpdateCategorySorting } from "./updatecategorysorting.js"
-import { dispatchUpdateCategoryTemporarilyBlocked } from "./updatecategorytemporarilyblocked.js"
-import { dispatchUpdateCategoryTimeWarnings } from "./updatecategorytimewarnings.js"
-import { dispatchUpdateCategoryTitle } from "./updatecategorytitle.js"
-import { dispatchUpdateChildTaskAction } from "./updatechildtaskaction.js"
-import { dispatchUpdateDeviceName } from "./updatedevicename.js"
-import { dispatchUpdateEnableActivityLevelBlocking } from "./updateenableactivitylevelblocking.js"
-import { dispatchUpdateNetworkTimeVerification } from "./updatenetworktimeverification.js"
-import { dispatchUpdateParentNotificationFlags } from "./updateparentnotificationflags.js"
-import { dispatchUpdateTimelimitRule } from "./updatetimelimitrule.js"
-import { dispatchUpdateUserFlagsAction } from "./updateuserflags.js"
-import { dispatchUpdateUserLimitLoginCategoryAction } from "./updateuserlimitlogincategory.js"
-import { dispatchUpdateUserLimitPreBlockDuration } from "./updateuserlimitloginpreblockduration.js"
+  UpdateUserLimitLoginPreBlockDuration
+} from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { ActionObjectTypeNotHandledException } from '../exception/illegal-state.js'
+import { ActionNotSupportedBySelfLimitationException } from '../exception/self-limit.js'
+import { AuthenticationMethod } from '../types.js'
+import { dispatchAddCategoryApps } from './addcategoryapps.js'
+import { dispatchAddCategoryNetworkId } from './addcategorynetworkid.js'
+import { dispatchAddU2f } from './addu2fkey.js'
+import { dispatchAddUser } from './adduser.js'
+import { dispatchChangeParentPassword } from './changeparentpassword.js'
+import { dispatchCreateCategory } from './createcategory.js'
+import { dispatchCreateTimeLimitRule } from './createtimelimitrule.js'
+import { dispatchDeleteCategory } from './deletecategory.js'
+import { dispatchDeleteChildTaskAction } from './deletechildtaskaction.js'
+import { dispatchDeleteTimeLimitRule } from './deletetimelimitrule.js'
+import { dispatchIgnoreManipulation } from './ignoremanipulation.js'
+import { dispatchIncrementCategoryExtraTime } from './incrementcategoryextratime.js'
+import { dispatchRemoveCategoryApps } from './removecategoryapps.js'
+import { dispatchRemoveU2f } from './removeu2fkey.js'
+import { dispatchRemoveUser } from './removeuser.js'
+import { dispatchReportU2fLogin } from './reportu2flogin.js'
+import { dispatchRenameChild } from './renamechild.js'
+import { dispatchResetCategoryNetworkIds } from './resetcategorynetworkids.js'
+import { dispatchReviewChildTaskAction } from './reviewchildtaskaction.js'
+import { dispatchSetCategoryExtraTime } from './setcategoryextratime.js'
+import { dispatchSetCategoryForUnassignedApps } from './setcategoryforunassignedapps.js'
+import { dispatchSetChildPassword } from './setchildpassword.js'
+import { dispatchSetConsiderRebootManipulation } from './setconsiderrebootmanipulation.js'
+import { dispatchSetDeviceDefaultUser } from './setdevicedefaultuser.js'
+import { dispatchSetDeviceDefaultUserTimeout } from './setdevicedefaultusertimeout.js'
+import { dispatchSetDeviceUser } from './setdeviceuser.js'
+import { dispatchSetKeepSignedIn } from './setkeepsignedin.js'
+import { dispatchSetParentCategory } from './setparentcategory.js'
+import { dispatchSetRelaxPrimaryDevice } from './setrelaxprimarydevice.js'
+import { dispatchSetSendDeviceConnected } from './setsenddeviceconnected.js'
+import { dispatchUserSetDisableLimitsUntil } from './setuserdisablelmitsuntil.js'
+import { dispatchSetUserTimezone } from './setusertimezone.js'
+import { dispatchUpdateCategoryBatteryLimit } from './updatecategorybatterylimit.js'
+import { dispatchUpdateCategoryBlockAllNotifications } from './updatecategoryblockallnotifications.js'
+import { dispatchUpdateCategoryBlockedTimes } from './updatecategoryblockedtimes.js'
+import { dispatchUpdateCategoryDisableLimits } from './updatecategorydisablelimits.js'
+import { dispatchUpdateCategoryFlagsAction } from './updatecategoryflags.js'
+import { dispatchUpdateCategorySorting } from './updatecategorysorting.js'
+import { dispatchUpdateCategoryTemporarilyBlocked } from './updatecategorytemporarilyblocked.js'
+import { dispatchUpdateCategoryTimeWarnings } from './updatecategorytimewarnings.js'
+import { dispatchUpdateCategoryTitle } from './updatecategorytitle.js'
+import { dispatchUpdateChildTaskAction } from './updatechildtaskaction.js'
+import { dispatchUpdateDeviceName } from './updatedevicename.js'
+import { dispatchUpdateEnableActivityLevelBlocking } from './updateenableactivitylevelblocking.js'
+import { dispatchUpdateNetworkTimeVerification } from './updatenetworktimeverification.js'
+import { dispatchUpdateParentNotificationFlags } from './updateparentnotificationflags.js'
+import { dispatchUpdateTimelimitRule } from './updatetimelimitrule.js'
+import { dispatchUpdateUserFlagsAction } from './updateuserflags.js'
+import { dispatchUpdateUserLimitLoginCategoryAction } from './updateuserlimitlogincategory.js'
+import { dispatchUpdateUserLimitPreBlockDuration } from './updateuserlimitloginpreblockduration.js'
 
 export const dispatchParentAction = async ({
   action,

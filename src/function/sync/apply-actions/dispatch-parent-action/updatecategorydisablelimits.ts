@@ -15,14 +15,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { UpdateCategoryDisableLimitsAction } from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import { MissingCategoryException } from "../exception/missing-item.js"
-import { PremiumVersionMissingException } from "../exception/premium.js"
-import {
-  CanNotModifyOtherUsersBySelfLimitationException,
-  SelfLimitationException,
-} from "../exception/self-limit.js"
+import { UpdateCategoryDisableLimitsAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { MissingCategoryException } from '../exception/missing-item.js'
+import { PremiumVersionMissingException } from '../exception/premium.js'
+import { CanNotModifyOtherUsersBySelfLimitationException, SelfLimitationException } from '../exception/self-limit.js'
 
 export async function dispatchUpdateCategoryDisableLimits({
   action,

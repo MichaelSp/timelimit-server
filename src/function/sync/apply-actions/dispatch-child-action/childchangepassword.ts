@@ -15,10 +15,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { ChildChangePasswordAction } from "../../../../action/index.js"
-import { decryptParentPassword } from "../../../dh/index.js"
-import { Cache } from "../cache.js"
-import { SourceUserNotFoundException } from "../exception/illegal-state.js"
+import { ChildChangePasswordAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { SourceUserNotFoundException } from '../exception/illegal-state.js'
+import { decryptParentPassword } from '../../../dh/index.js'
 
 export const dispatchChildChangePassword = async ({
   action,

@@ -15,8 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { FinishKeyRequestAction } from "../../../../action/index.js"
-import { Cache } from "../cache.js"
+import { FinishKeyRequestAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
 
 export async function dispatchFinishKeyRequestAction({
   action,

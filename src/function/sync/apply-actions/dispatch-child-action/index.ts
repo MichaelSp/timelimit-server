@@ -18,12 +18,12 @@
 import {
   ChildAction,
   ChildChangePasswordAction,
-  ChildSignInAction,
-} from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import { ActionObjectTypeNotHandledException } from "../exception/illegal-state.js"
-import { dispatchChildChangePassword } from "./childchangepassword.js"
-import { dispatchChildSignIn } from "./childsignin.js"
+  ChildSignInAction
+} from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { ActionObjectTypeNotHandledException } from '../exception/illegal-state.js'
+import { dispatchChildChangePassword } from './childchangepassword.js'
+import { dispatchChildSignIn } from './childsignin.js'
 
 export const dispatchChildAction = async ({
   action,

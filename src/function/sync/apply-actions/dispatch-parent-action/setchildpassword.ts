@@ -15,10 +15,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { SetChildPasswordAction } from "../../../../action/index.js"
-import { decryptParentPassword } from "../../../dh/index.js"
-import { Cache } from "../cache.js"
-import { MissingUserException } from "../exception/missing-item.js"
+import { SetChildPasswordAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { MissingUserException } from '../exception/missing-item.js'
+import { decryptParentPassword } from '../../../dh/index.js'
 
 export async function dispatchSetChildPassword({
   action,

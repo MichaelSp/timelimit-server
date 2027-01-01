@@ -15,9 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { UpdateParentNotificationFlagsAction } from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import { MissingUserException } from "../exception/missing-item.js"
+import { UpdateParentNotificationFlagsAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { MissingUserException } from '../exception/missing-item.js'
 
 export async function dispatchUpdateParentNotificationFlags({
   action,

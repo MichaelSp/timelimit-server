@@ -15,15 +15,15 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { createHash } from "crypto"
-import { InternalServerError } from "http-errors"
-import { difference } from "lodash"
-import * as Sequelize from "sequelize"
-import { RemoveUserAction } from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import { ApplyActionException } from "../exception/index.js"
-import { ApplyActionIntegrityException } from "../exception/integrity.js"
-import { MissingUserException } from "../exception/missing-item.js"
+import { createHash } from 'crypto'
+import HttpErrors from 'http-errors'
+import difference from 'lodash/difference.js'
+import * as Sequelize from 'sequelize'
+import { RemoveUserAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { ApplyActionException } from '../exception/index.js'
+import { ApplyActionIntegrityException } from '../exception/integrity.js'
+import { MissingUserException } from '../exception/missing-item.js'
 
 export async function dispatchRemoveUser({
   action,
@@ -48,7 +48,7 @@ export async function dispatchRemoveUser({
 
   if (user.type === "parent") {
     if (!parentUserId) {
-      throw new InternalServerError()
+      throw new HttpErrors.InternalServerError()
     }
 
     if (parentUserId === action.userId) {

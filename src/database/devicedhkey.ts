@@ -15,14 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import * as Sequelize from "sequelize"
-import {
-  familyIdColumn,
-  idWithinFamilyColumn,
-  timestampColumn,
-  versionColumn,
-} from "./columns.js"
-import { SequelizeAttributes } from "./types.js"
+import * as Sequelize from 'sequelize'
+import { familyIdColumn, idWithinFamilyColumn, versionColumn, timestampColumn } from './columns.js'
+import { SequelizeAttributes } from './types.js'
 
 export const config = {
   generateNewKeyAfterAge: 1000 * 60 * 60 * 24,

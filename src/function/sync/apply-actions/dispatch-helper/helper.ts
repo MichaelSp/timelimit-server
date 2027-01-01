@@ -1,6 +1,6 @@
 /*
  * server component for the TimeLimit App
- * Copyright (C) 2019 - 2022 Jonas Lochmann
+ * Copyright (C) 2019 - 2026 Jonas Lochmann
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as
@@ -15,13 +15,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { ForeignKeyConstraintError, UniqueConstraintError } from "sequelize"
-import { ClientPushChangesRequestAction } from "../../../../api/schema.js"
-import { EventHandler } from "../../../../monitoring/eventhandler.js"
-import { ApplyActionDatabaseException } from "../exception/database.js"
-import { ApplyActionException } from "../exception/index.js"
-import { EncodedActionSchemaMismatchException } from "../exception/invalidaction.js"
-import { parseEncodedAction } from "../parse-encoded-action.js"
+import { ForeignKeyConstraintError, UniqueConstraintError } from 'sequelize'
+import { ClientPushChangesRequestAction } from '../../../../api/schema.js'
+import { EventHandler } from '../../../../monitoring/eventhandler.js'
+import { ApplyActionDatabaseException } from '../exception/database.js'
+import { ApplyActionException } from '../exception/index.js'
+import { EncodedActionSchemaMismatchException } from '../exception/invalidaction.js'
+import { parseEncodedAction } from '../parse-encoded-action.js'
 
 export async function dispatch<T1 extends { type: string }, T2>({
   type,

@@ -15,15 +15,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { MarkTaskPendingAction } from "../../../../action/index.js"
-import { sendTaskDoneMails } from "../../../warningmail/taskdone.js"
-import { Cache } from "../cache.js"
-import {
-  IllegalStateException,
-  SourceDeviceNotFoundException,
-  SourceUserNotFoundException,
-} from "../exception/illegal-state.js"
-import { MissingTaskException } from "../exception/missing-item.js"
+import { MarkTaskPendingAction } from '../../../../action/index.js'
+import { sendTaskDoneMails } from '../../../warningmail/taskdone.js'
+import { Cache } from '../cache.js'
+import { IllegalStateException, SourceDeviceNotFoundException, SourceUserNotFoundException } from '../exception/illegal-state.js'
+import { MissingTaskException } from '../exception/missing-item.js'
 
 export async function dispatchMarkTaskPendingAction({
   action,
@@ -120,5 +116,6 @@ export async function dispatchMarkTaskPendingAction({
     familyId: cache.familyId,
     childName: childInfo.name,
     taskTitle: taskInfo.taskTitle,
+    mailTransport: cache.mailTransport,
   })
 }

@@ -15,12 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { SetDeviceDefaultUserAction } from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import {
-  MissingDeviceException,
-  MissingUserException,
-} from "../exception/missing-item.js"
+import { SetDeviceDefaultUserAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { MissingDeviceException, MissingUserException } from '../exception/missing-item.js'
 
 export async function dispatchSetDeviceDefaultUser({
   action,

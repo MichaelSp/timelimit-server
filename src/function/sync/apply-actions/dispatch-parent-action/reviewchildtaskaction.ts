@@ -15,11 +15,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { ReviewChildTaskAction } from "../../../../action/index.js"
-import { Cache } from "../cache.js"
-import { IllegalStateException } from "../exception/illegal-state.js"
-import { MissingTaskException } from "../exception/missing-item.js"
-import { PremiumVersionMissingException } from "../exception/premium.js"
+import { ReviewChildTaskAction } from '../../../../action/index.js'
+import { Cache } from '../cache.js'
+import { IllegalStateException } from '../exception/illegal-state.js'
+import { MissingTaskException } from '../exception/missing-item.js'
+import { PremiumVersionMissingException } from '../exception/premium.js'
 
 export async function dispatchReviewChildTaskAction({
   action,

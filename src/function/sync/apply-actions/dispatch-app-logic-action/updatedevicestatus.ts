@@ -15,19 +15,15 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { UpdateDeviceStatusAction } from "../../../../action/index.js"
-import {
-  DeviceHadManipulationFlags,
-  DeviceManipulationFlags,
-  hasDeviceManipulation,
-} from "../../../../database/device.js"
-import { newPermissionStatusValues } from "../../../../model/newpermissionstatus.js"
-import { protetionLevels } from "../../../../model/protectionlevel.js"
-import { runtimePermissionStatusValues } from "../../../../model/runtimepermissionstatus.js"
-import { enumMax } from "../../../../util/enum.js"
-import { sendManipulationWarnings } from "../../../warningmail/manipulation.js"
-import { Cache } from "../cache.js"
-import { SourceDeviceNotFoundException } from "../exception/illegal-state.js"
+import { UpdateDeviceStatusAction } from '../../../../action/index.js'
+import { DeviceHadManipulationFlags, DeviceManipulationFlags, hasDeviceManipulation } from '../../../../database/device.js'
+import { newPermissionStatusValues } from '../../../../model/newpermissionstatus.js'
+import { protetionLevels } from '../../../../model/protectionlevel.js'
+import { runtimePermissionStatusValues } from '../../../../model/runtimepermissionstatus.js'
+import { enumMax } from '../../../../util/enum.js'
+import { sendManipulationWarnings } from '../../../warningmail/manipulation.js'
+import { Cache } from '../cache.js'
+import { SourceDeviceNotFoundException } from '../exception/illegal-state.js'
 
 export async function dispatchUpdateDeviceStatus({
   deviceId,
@@ -225,6 +221,7 @@ export async function dispatchUpdateDeviceStatus({
         transaction: cache.transaction,
         deviceName: deviceEntry.name,
         familyId: cache.familyId,
+        mailTransport: cache.mailTransport,
       })
     }
   }

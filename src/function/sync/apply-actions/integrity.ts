@@ -15,19 +15,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { createHash, createHmac, timingSafeEqual } from "crypto"
-import { ClientPushChangesRequestAction } from "../../../api/schema.js"
-import { intToBuffer, longToBuffer } from "../../../util/binary-number.js"
-import { U2fValidationError, validateU2fIntegrity } from "../../u2f/index.js"
-import { Cache } from "./cache.js"
-import { ActionObjectTypeNotHandledException } from "./exception/illegal-state.js"
+import { createHash, createHmac, timingSafeEqual } from 'crypto'
+import { ClientPushChangesRequestAction } from '../../../api/schema.js'
+import { intToBuffer, longToBuffer } from '../../../util/binary-number.js'
+import { validateU2fIntegrity, U2fValidationError } from '../../u2f/index.js'
+import { Cache } from './cache.js'
 import {
-  InvalidChildActionIntegrityValue,
-  InvalidParentActionIntegrityValue,
-  InvalidU2fIntegrityValue,
-  ParentDeviceActionWithoutParentDeviceException,
-} from "./exception/integrity.js"
-import { AuthenticationMethod } from "./types.js"
+  InvalidChildActionIntegrityValue, InvalidParentActionIntegrityValue,
+  ParentDeviceActionWithoutParentDeviceException, InvalidU2fIntegrityValue
+} from './exception/integrity.js'
+import { ActionObjectTypeNotHandledException } from './exception/illegal-state.js'
+import { AuthenticationMethod } from './types.js'
 
 export async function assertActionIntegrity({
   action,

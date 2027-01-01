@@ -15,9 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Transaction } from "sequelize"
-import { attributesVersion5 as categoryAttributes } from "../../category.js"
-import { Migration } from "../../main.js"
+import { QueryInterface, Sequelize, Transaction } from 'sequelize'
+import { attributesVersion5 as categoryAttributes } from '../../category.js'
 
 export const up: Migration = async ({ context }) => {
   const queryInterface = context.getQueryInterface()
