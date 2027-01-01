@@ -108,7 +108,7 @@ export async function listUsageNames (database: SimpleDatabase, email: string, u
         where: { familyId, childId: user.userId },
         attributes: ['familyId', 'childId', 'title'],
       })
-      return { user: user.name, categories: categories.filter(category => category.familyId === familyId && category.childId === user.userId).map(category => category.title) }
+      return { user: user.name, timezone: user.timeZone, categories: categories.filter(category => category.familyId === familyId && category.childId === user.userId).map(category => category.title) }
     }
     const users = await db.user.findAll({ ...options, where: { familyId }, attributes: ['familyId', 'name'] })
     return { users: users.filter(user => user.familyId === familyId).map(user => user.name) }
